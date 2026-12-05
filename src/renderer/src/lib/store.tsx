@@ -25,11 +25,11 @@ import { toast } from './toast'
 const uid = (): string => crypto.randomUUID()
 
 /**
- * A heartbeat lands every 5 seconds while running; a gap this wide means the
- * machine slept (or the process froze) mid-run. The stretch is then credited
- * only up to the last heartbeat and paused — same rule as cold-start recovery.
+ * A heartbeat lands every 5 seconds while running: it is what a crash recovers
+ * from, and what the periodic queue save rides on. It is NOT a sleep detector —
+ * whether the machine slept is decided in main, which owns `powerMonitor`.
  */
-const SLEEP_GAP_MS = 30_000
+const HEARTBEAT_MS = 5_000
 
 export interface NewTemplate {
   title: string
@@ -69,7 +69,14 @@ export type Action =
   | { type: 'template/add'; draft: NewTemplate }
   | { type: 'template/update'; id: string; draft: NewTemplate }
   | { type: 'template/remove'; id: string }
-  | { type: 'queue/add'; draft: NewTemplate; templateId: string | null; index?: number }
+  | {
+      type: 'queue/add'
+      draft: NewTemplate
+      templateId: string | null
+      index?: number
+      /** The template's notes, carried onto the queued copy. */
+      noteIds?: string[]
+    }
   | { type: 'queue/update'; id: string; draft: NewTemplate }
   | { type: 'queue/remove'; id: string }
   | { type: 'queue/move'; id: string; toIndex: number }
@@ -78,10 +85,17 @@ export type Action =
   | { type: 'timer/pause'; at: number }
   | { type: 'timer/finish'; at: number; reachedLimit: boolean }
   | { type: 'timer/tick'; at: number }
+  | { type: 'timer/slept'; at: number }
+  | { type: 'timer/wake'; at: number }
   | { type: 'settings/update'; patch: Partial<Settings> }
   | { type: 'stats/invalidate' }
   | { type: 'day/roll'; today: string }
   | { type: 'sessions/flushed'; ids: string[] }
+  /** Attach a note to a task: a template, a queued item, or both. */
+  | { type: 'notes/link'; noteId: string; templateId?: string | null; itemId?: string | null }
+  | { type: 'notes/unlink'; noteId: string; templateId?: string | null; itemId?: string | null }
+  /** The note is gone: drop it from every task that pointed at it. */
+  | { type: 'notes/forget'; noteId: string }
 
 export interface State extends PersistedState {
   /**
@@ -93,6 +107,14 @@ export interface State extends PersistedState {
   statsVersion: number
   /** Seconds credited back after an unclean shutdown; surfaced once, then dismissed. */
   recoveredSec: number
+  /**
+   * The task `timer/slept` paused, waiting for the machine to come back; `null`
+   * whenever there is nothing to resume. Deliberately outside `PersistedState`:
+   * a sleep that outlives the process is a cold start, which recovers its own
+   * way and must not silently start a clock on launch. Any hand-made timer
+   * action clears it — the user's last word wins over the wake.
+   */
+  resumeOnWake: string | null
   ready: boolean
 }
 
@@ -107,6 +129,7 @@ export const initialState: State = {
   pendingSessions: [],
   statsVersion: 0,
   recoveredSec: 0,
+  resumeOnWake: null,
   ready: false
 }
 
@@ -154,6 +177,41 @@ function bank(
   }
 }
 
+/**
+ * A task's notes belong to the task, not to one day's copy of it: the change
+ * lands on the template and on every queued item made from it, so the link
+ * neither vanishes with tomorrow's fresh queue nor differs between the two.
+ * An item whose template is gone keeps its links to itself.
+ */
+function relinkNote(
+  state: State,
+  noteId: string,
+  target: { templateId?: string | null; itemId?: string | null },
+  attach: boolean
+): State {
+  const itemId = target.itemId ?? null
+  const fromItem = itemId === null ? null : (state.queue.find((q) => q.id === itemId) ?? null)
+  const candidate = target.templateId ?? fromItem?.templateId ?? null
+  const templateId =
+    candidate !== null && state.templates.some((t) => t.id === candidate) ? candidate : null
+
+  const edit = (ids: string[]): string[] =>
+    attach ? (ids.includes(noteId) ? ids : [...ids, noteId]) : ids.filter((id) => id !== noteId)
+
+  return {
+    ...state,
+    templates:
+      templateId === null
+        ? state.templates
+        : state.templates.map((t) => (t.id === templateId ? { ...t, noteIds: edit(t.noteIds) } : t)),
+    queue: state.queue.map((q) =>
+      q.id === itemId || (templateId !== null && q.templateId === templateId)
+        ? { ...q, noteIds: edit(q.noteIds) }
+        : q
+    )
+  }
+}
+
 const withSession = (state: State, session: Session | null): Session[] =>
   session ? [...state.pendingSessions, session] : state.pendingSessions
 
@@ -176,7 +234,10 @@ export function reducer(state: State, action: Action): State {
     case 'template/add':
       return {
         ...state,
-        templates: [...state.templates, { id: uid(), createdAt: Date.now(), ...action.draft }]
+        templates: [
+          ...state.templates,
+          { id: uid(), createdAt: Date.now(), noteIds: [], ...action.draft }
+        ]
       }
 
     case 'template/update':
@@ -198,6 +259,7 @@ export function reducer(state: State, action: Action): State {
         overrun: action.draft.overrun,
         accent: action.draft.accent,
         icon: action.draft.icon,
+        noteIds: action.noteIds ?? [],
         elapsedSec: 0,
         status: 'pending',
         startedAt: null
@@ -275,7 +337,8 @@ export function reducer(state: State, action: Action): State {
         pendingSessions: withSession(state, banked.session),
         activeId: action.id,
         runningSince: action.at,
-        lastTickAt: action.at
+        lastTickAt: action.at,
+        resumeOnWake: null
       }
     }
 
@@ -287,7 +350,8 @@ export function reducer(state: State, action: Action): State {
         queue: banked.queue,
         pendingSessions: withSession(state, banked.session),
         runningSince: null,
-        lastTickAt: null
+        lastTickAt: null,
+        resumeOnWake: null
       }
     }
 
@@ -301,29 +365,59 @@ export function reducer(state: State, action: Action): State {
         pendingSessions: withSession(state, banked.session),
         activeId: null,
         runningSince: null,
-        lastTickAt: null
+        lastTickAt: null,
+        resumeOnWake: null
       }
     }
 
     case 'timer/tick': {
       if (state.runningSince === null) return state
-      // The suspend event is not delivered on every platform; the gap in the
-      // heartbeat is the backstop. Bank up to the last mark, never to now —
-      // a machine that slept overnight must not log the night as work.
-      // Unless that is exactly what the user asked for: with `pauseOnSleep`
-      // off the clock runs straight through, and a gap is just a late tick.
-      const previous = state.lastTickAt ?? state.runningSince
-      if (state.settings.pauseOnSleep && action.at - previous > SLEEP_GAP_MS) {
-        const banked = bank(state, previous, false)
-        return {
-          ...state,
-          queue: banked.queue,
-          pendingSessions: withSession(state, banked.session),
-          runningSince: null,
-          lastTickAt: null
-        }
-      }
+      // A late tick is just a late tick. Chromium throttles a background
+      // window's timers, so the gap here carries no information about sleep —
+      // `timer/slept` is the only thing that pauses for it.
       return { ...state, lastTickAt: action.at }
+    }
+
+    // Main has established that the machine slept, and when. The stretch is
+    // credited up to that instant and paused: sleep is rest, not work — unless
+    // the user switched `pauseOnSleep` off and wants wall-clock time.
+    case 'timer/slept': {
+      if (state.runningSince === null || !state.settings.pauseOnSleep) return state
+      // Main's clock is the machine's, but a bad `at` must never invent work or
+      // throw away what was already run.
+      const until = Math.min(Math.max(action.at, state.runningSince), Date.now())
+      const banked = bank(state, until, false)
+      return {
+        ...state,
+        queue: banked.queue,
+        pendingSessions: withSession(state, banked.session),
+        runningSince: null,
+        lastTickAt: null,
+        resumeOnWake: state.activeId
+      }
+    }
+
+    // The machine is back and its owner is at it: the stretch sleep interrupted
+    // runs again, from now — the sleep itself stays out of the log. Nothing is
+    // resumed unless this exact pause came from a sleep, so a hand-made pause
+    // taken before the lid closed stays a pause.
+    case 'timer/wake': {
+      const id = state.resumeOnWake
+      if (id === null) return state
+      if (state.runningSince !== null || !state.settings.resumeAfterSleep) {
+        return { ...state, resumeOnWake: null }
+      }
+      // The task may be gone or finished by now — a limit reached in the same
+      // breath as the sleep, say. Then the pause simply stands.
+      const item = state.queue.find((q) => q.id === id)
+      if (!item || item.status !== 'active') return { ...state, resumeOnWake: null }
+      return {
+        ...state,
+        activeId: id,
+        runningSince: action.at,
+        lastTickAt: action.at,
+        resumeOnWake: null
+      }
     }
 
     // Sessions were changed outside the reducer (the export dialog's delete);
@@ -349,6 +443,7 @@ export function reducer(state: State, action: Action): State {
         activeId: null,
         runningSince: null,
         lastTickAt: null,
+        resumeOnWake: null,
         pendingSessions: withSession(state, banked.session),
         statsVersion: state.statsVersion + 1
       }
@@ -360,6 +455,26 @@ export function reducer(state: State, action: Action): State {
         pendingSessions: state.pendingSessions.filter((s) => !action.ids.includes(s.id)),
         statsVersion: state.statsVersion + 1
       }
+
+    case 'notes/link':
+      return relinkNote(state, action.noteId, action, true)
+
+    case 'notes/unlink':
+      return relinkNote(state, action.noteId, action, false)
+
+    case 'notes/forget': {
+      const has = (ids: string[]): boolean => ids.includes(action.noteId)
+      const drop = (ids: string[]): string[] => ids.filter((id) => id !== action.noteId)
+      return {
+        ...state,
+        templates: state.templates.some((t) => has(t.noteIds))
+          ? state.templates.map((t) => (has(t.noteIds) ? { ...t, noteIds: drop(t.noteIds) } : t))
+          : state.templates,
+        queue: state.queue.some((q) => has(q.noteIds))
+          ? state.queue.map((q) => (has(q.noteIds) ? { ...q, noteIds: drop(q.noteIds) } : q))
+          : state.queue
+      }
+    }
 
     default:
       return state
@@ -512,47 +627,67 @@ export function StoreProvider({ children }: { children: ReactNode }): React.JSX.
   }, [running])
 
   // Heartbeat for crash recovery — also what triggers the periodic queue save.
-  // The tick doubles as the sleep detector: a gap makes the reducer clamp and
-  // pause the stretch, and the same check here says why the timer stopped.
-  // Both gates mirror the reducer's own, so the toast never fires without the
-  // pause (or the other way round).
-  const lastTickRef = useRef<number | null>(null)
-  lastTickRef.current = state.lastTickAt
-  const pauseOnSleepRef = useRef(true)
-  pauseOnSleepRef.current = state.settings.pauseOnSleep
   useEffect(() => {
     if (!running) return
-    const id = setInterval(() => {
-      const at = Date.now()
-      const previous = lastTickRef.current
-      dispatch({ type: 'timer/tick', at })
-      if (pauseOnSleepRef.current && previous !== null && at - previous > SLEEP_GAP_MS) {
-        toast({
-          title: t().sleepPausedTitle,
-          body: t().sleepPausedBody,
-          tone: 'info',
-          duration: null
-        })
-      }
-    }, 5_000)
+    const id = setInterval(() => dispatch({ type: 'timer/tick', at: Date.now() }), HEARTBEAT_MS)
     return () => clearInterval(id)
   }, [running])
 
-  // The clean path: main says the machine is about to suspend, the stretch is
-  // banked right here at its true end. Sleep is rest, not work — unless the
-  // user switched `pauseOnSleep` off and wants wall-clock time.
+  // Main owns the question of whether the machine slept; here the stretch is
+  // banked at the instant it says. One sleep can be reported twice (on suspend
+  // and again on resume, in case the renderer was frozen for the first) — the
+  // reducer ignores the repeat, and `handledSleepAt` keeps the bookkeeping
+  // below from running twice for it.
+  //
+  // Nothing is said at this point: nobody is watching a screen that is going
+  // dark. The toast comes on the way back, where it can be read — and can say
+  // what actually happened to the clock.
+  const pauseOnSleepRef = useRef(true)
+  pauseOnSleepRef.current = state.settings.pauseOnSleep
   const runningRef = useRef(false)
   runningRef.current = running
+  const handledSleepAt = useRef<number | null>(null)
+  const resumeAfterSleepRef = useRef(true)
+  resumeAfterSleepRef.current = state.settings.resumeAfterSleep
+  const activeIdRef = useRef<string | null>(null)
+  activeIdRef.current = state.activeId
+  /**
+   * The task this sleep interrupted, tracked here rather than read back off
+   * `state.resumeOnWake`: on the resume path both messages land in the same
+   * tick, before React has re-rendered, so state would still show the old
+   * value. Written on the way in, read on the way out — it only chooses the
+   * wording; the reducer decides whether the clock actually restarts.
+   */
+  const pausedBySleep = useRef<string | null>(null)
   useEffect(() => {
-    return window.tracker.onPowerSuspend(() => {
+    return window.tracker.onPowerSlept((at) => {
       if (!runningRef.current || !pauseOnSleepRef.current) return
-      dispatch({ type: 'timer/pause', at: Date.now() })
-      toast({
-        title: t().sleepPausedTitle,
-        body: t().sleepPausedBody,
-        tone: 'info',
-        duration: null
-      })
+      if (handledSleepAt.current === at) return
+      handledSleepAt.current = at
+      pausedBySleep.current = activeIdRef.current
+      dispatch({ type: 'timer/slept', at })
+    })
+  }, [])
+
+  // Back at the machine: the stretch runs again, and the toast reports which of
+  // the two things happened to the clock. A wake that interrupted nothing — no
+  // stretch was running when the lid closed — passes in silence.
+  useEffect(() => {
+    return window.tracker.onPowerAwake(() => {
+      if (pausedBySleep.current === null) return
+      pausedBySleep.current = null
+      const resuming = resumeAfterSleepRef.current
+      dispatch({ type: 'timer/wake', at: Date.now() })
+      toast(
+        resuming
+          ? {
+              title: t().sleepResumedTitle,
+              body: t().sleepResumedBody,
+              tone: 'success',
+              duration: 8_000
+            }
+          : { title: t().sleepPausedTitle, body: t().sleepPausedBody, tone: 'info', duration: null }
+      )
     })
   }, [])
 

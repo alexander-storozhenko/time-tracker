@@ -5,6 +5,7 @@ import type {
   ISODate,
   ManualDraft,
   ManualExportOptions,
+  Note,
   QueueSnapshot,
   Session,
   Settings,
@@ -13,9 +14,40 @@ import type {
 import * as db from './db'
 import { runExport, runManualExport } from './export'
 import { resolveAppLang } from './lang'
+import { handleMediaScheme, registerMediaScheme, saveNoteImage, sweepOrphanImages } from './notes-media'
+
+registerMediaScheme()
 
 /** Matches `--mz-bg` in dark, so the window never flashes white before React paints. */
 const WINDOW_BG = '#12101a'
+
+/** The bar's own height, shared with the renderer so the two never disagree. */
+const APPBAR_H = 40
+
+/**
+ * The app draws its own title bar, so the system one is taken away — but only
+ * where the window buttons survive without it. On macOS `hiddenInset` keeps the
+ * real traffic lights and floats them over our bar; on Windows the overlay
+ * keeps the real minimise/maximise/close. Linux has neither, so it keeps its
+ * native frame: a made-up set of buttons is worse than one extra strip.
+ */
+function titleBarOptions(): Electron.BrowserWindowConstructorOptions {
+  if (process.platform === 'darwin') {
+    // Centred in a bar of APPBAR_H: the lights are 12px across, so half the
+    // bar minus half a light puts them on its middle line.
+    return {
+      titleBarStyle: 'hiddenInset',
+      trafficLightPosition: { x: 20, y: Math.round(APPBAR_H / 2) - 6 }
+    }
+  }
+  if (process.platform === 'win32') {
+    return {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: WINDOW_BG, symbolColor: '#b7b2c4', height: APPBAR_H }
+    }
+  }
+  return {}
+}
 
 /**
  * Packaged, `resources/` is copied next to the app by electron-builder; in dev
@@ -41,11 +73,16 @@ function createWindow(): void {
     autoHideMenuBar: true,
     title: 'Time Tracker',
     icon: iconPath(),
+    ...titleBarOptions(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // Chromium throttles a hidden window's timers to about one per minute.
+      // The running clock and the heartbeat both need their real cadence, or a
+      // minimised window drifts and its queue saves stop landing.
+      backgroundThrottling: false
     }
   })
 
@@ -53,6 +90,17 @@ function createWindow(): void {
   mainWindow.on('closed', () => {
     mainWindow = null
   })
+
+  // Full screen takes the traffic lights away, so the bar drops the gap it was
+  // holding for them. Sent rather than guessed: the renderer has no way to see
+  // the window's own state.
+  const sendFullScreen = (full: boolean): void => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:fullscreen', full)
+    }
+  }
+  mainWindow.on('enter-full-screen', () => sendFullScreen(true))
+  mainWindow.on('leave-full-screen', () => sendFullScreen(false))
 
   // External links belong in the browser, never inside the app shell.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -65,6 +113,87 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+}
+
+/**
+ * Sleep is rest, not work: a running stretch is credited up to the instant the
+ * machine suspended and then paused, so the night never lands in the log. Once
+ * the machine is back and its owner is actually in front of it, the renderer
+ * picks the stretch up again.
+ *
+ * Whether the machine slept is decided here, never in the renderer. Chromium
+ * throttles a hidden window's timers to about one per minute, so a gap in a
+ * renderer heartbeat says only that the window was in the background — reading
+ * it as sleep paused the timer whenever the window sat behind another app.
+ * `powerMonitor` is the real signal, and the gap backstop below runs on a
+ * main-process timer, which keeps its cadence.
+ */
+const POWER_BEAT_MS = 5_000
+/** Far above any scheduling jitter a 5-second main-process timer can show. */
+const POWER_GAP_MS = 90_000
+
+function watchPower(): void {
+  let lastBeat = Date.now()
+  let suspendedAt: number | null = null
+  // Locked at the moment of sleep means nobody is working yet on wake: the
+  // restart waits for the unlock. Where the screen does not lock, `resume` is
+  // already the moment the machine came back to its owner.
+  let locked = false
+  let wakePending = false
+
+  const send = (channel: string, ...args: unknown[]): void => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
+  }
+
+  /** `at` is the last instant the machine was known awake. */
+  const slept = (at: number): void => send('power:slept', at)
+
+  /** The machine is back AND its owner is at it: safe to run the clock again. */
+  const awake = (): void => {
+    wakePending = false
+    send('power:awake')
+  }
+
+  powerMonitor.on('lock-screen', () => {
+    locked = true
+  })
+
+  powerMonitor.on('unlock-screen', () => {
+    locked = false
+    if (wakePending) awake()
+  })
+
+  powerMonitor.on('suspend', () => {
+    suspendedAt = Date.now()
+    lastBeat = suspendedAt
+    slept(suspendedAt)
+  })
+
+  // The renderer can be frozen when `suspend` goes out. Repeating the true
+  // suspend time on resume is idempotent: it banks at the same instant, and is
+  // a no-op once the stretch is already paused.
+  powerMonitor.on('resume', () => {
+    lastBeat = Date.now()
+    if (suspendedAt !== null) {
+      slept(suspendedAt)
+      suspendedAt = null
+    }
+    if (locked) wakePending = true
+    else awake()
+  })
+
+  // Backstop for a suspend that was never delivered, or a hard freeze of the
+  // whole process: either way the time in the gap was not work. Noticing the
+  // gap at all means the machine is already running again.
+  setInterval(() => {
+    const at = Date.now()
+    const previous = lastBeat
+    lastBeat = at
+    if (at - previous <= POWER_GAP_MS) return
+    slept(previous)
+    if (locked) wakePending = true
+    else awake()
+  }, POWER_BEAT_MS).unref()
 }
 
 const MENU_LABELS = {
@@ -138,6 +267,12 @@ app.whenReady().then(() => {
     return
   }
   buildMenu(resolveAppLang(db.languageSetting()))
+  handleMediaScheme()
+  try {
+    sweepOrphanImages(db.noteBodies())
+  } catch (err) {
+    console.error('[notes] image sweep failed:', err)
+  }
 
   ipcMain.handle('data:load', () => db.loadState())
   ipcMain.handle('data:path', () => db.dbFilePath())
@@ -165,6 +300,12 @@ app.whenReady().then(() => {
   ipcMain.handle('export:manual', (_e, options: ManualExportOptions) =>
     runManualExport(mainWindow, options)
   )
+  ipcMain.handle('notes:list', () => db.notes())
+  ipcMain.handle('notes:save', (_e, note: Note) => db.saveNote(note))
+  ipcMain.handle('notes:delete', (_e, id: string) => db.deleteNote(String(id)))
+  ipcMain.handle('notes:image', (_e, p: { bytes: Uint8Array; mime: string }) =>
+    saveNoteImage(p?.bytes, p?.mime)
+  )
   ipcMain.handle('sessions:deleteTask', (_e, p: { from: ISODate; to: ISODate; key: string }) =>
     db.deleteTaskSessions(p.from, p.to, p.key)
   )
@@ -186,14 +327,8 @@ app.whenReady().then(() => {
     if (process.platform === 'darwin') app.dock?.bounce('informational')
   })
 
-  // Sleep is rest, not work: the renderer pauses the running stretch before
-  // the machine suspends, so the night never lands in the log. (The reducer's
-  // tick-gap clamp is the backstop where this event is not delivered.)
-  powerMonitor.on('suspend', () => {
-    mainWindow?.webContents.send('power:suspend')
-  })
-
   createWindow()
+  watchPower()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

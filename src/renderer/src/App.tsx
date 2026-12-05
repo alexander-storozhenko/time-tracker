@@ -24,12 +24,23 @@ import { TemplatesRail } from '@/components/TemplatesRail'
 import { TimerStage } from '@/components/TimerStage'
 import { ToastHost } from '@/components/Toasts'
 import { toast } from '@/lib/toast'
-import { ChartIcon, MoonIcon, SettingsIcon, SunIcon } from '@/components/icons'
+import {
+  ChartIcon,
+  MoonIcon,
+  NoteIcon,
+  PauseIcon,
+  PlayIcon,
+  SettingsIcon,
+  SunIcon,
+  TimerIcon
+} from '@/components/icons'
+import { NotesView } from '@/components/notes/NotesView'
+import { tone } from '@/lib/accents'
 import { t } from '@/lib/i18n'
-import { StoreProvider, useStore } from '@/lib/store'
+import { NotesProvider, useNotes, type AppView } from '@/lib/notes'
+import { elapsedOf, StoreProvider, useStore } from '@/lib/store'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { useStats } from '@/lib/useStats'
-import { formatDuration } from '@/lib/time'
+import { formatClock, formatDuration } from '@/lib/time'
 
 /** Below this the third column starves the queue and moves into a drawer. */
 const NARROW = '(max-width: 1120px)'
@@ -60,9 +71,9 @@ function ThemeToggle(): React.JSX.Element {
   )
 }
 
-/** Chart toggle, theme, settings — one cluster, rendered in the topbar while
- *  the right column is open and floating in the same corner when it folds, so
- *  none of the three ever leaves the screen. */
+/** Chart toggle, theme, settings — one cluster, and one place: the title bar
+ *  spans the window, so it is always on screen and never has to be duplicated
+ *  elsewhere for a layout that hides the statistics column. */
 function ControlCluster({
   statsExpanded,
   statsLabel,
@@ -104,20 +115,123 @@ function ControlCluster({
   )
 }
 
-/** The running day total, mirrored into the top bar so it survives the narrow
- *  layout where the statistics column is dropped entirely. */
-function DayTotal(): React.JSX.Element {
-  const { today } = useStats()
+/** Tracker | Notes: the two surfaces under the title bar. */
+function ViewSwitch(): React.JSX.Element {
+  const { view, setView } = useNotes()
+  const n = t().notes
+  const item = (value: AppView, label: string, icon: React.ReactNode): React.JSX.Element => (
+    <button
+      type="button"
+      className="view-switch__item"
+      aria-pressed={view === value}
+      onClick={() => setView(value)}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  )
   return (
-    <span style={{ fontSize: 12, color: 'var(--mz-text-dim)' }}>
-      {t().today}{' '}
-      <strong className="num" style={{ color: 'var(--mz-text)' }}>{formatDuration(today.totalSec)}</strong>
-    </span>
+    <div className="view-switch" role="group" aria-label={n.viewSwitchAria}>
+      {item('tracker', n.viewTracker, <TimerIcon width={15} height={15} />)}
+      {item('notes', n.viewNotes, <NoteIcon width={15} height={15} />)}
+    </div>
+  )
+}
+
+/**
+ * The clock, carried into the notes section: writing about a task should not
+ * mean losing sight of its time. Shows only while there is a task in hand.
+ */
+function RunningChip(): React.JSX.Element | null {
+  const { state, dispatch, now } = useStore()
+  const { view, setView } = useNotes()
+  const active = state.queue.find((q) => q.id === state.activeId) ?? null
+  if (view !== 'notes' || !state.ready || !active) return null
+
+  const running = state.runningSince !== null
+  const elapsed = elapsedOf(state, active, now)
+  const left = active.limitSec === null ? null : active.limitSec - elapsed
+  const over = left !== null && left < 0
+  const shown = left === null ? elapsed : Math.abs(left)
+
+  return (
+    <div className={`run-chip${running ? ' run-chip--running' : ''}`} style={tone(active.accent)}>
+      <button
+        type="button"
+        className="run-chip__main"
+        aria-label={t().notes.backToTimer}
+        title={t().notes.backToTimer}
+        onClick={() => setView('tracker')}
+      >
+        <i className="run-chip__dot" aria-hidden="true" />
+        <span className="run-chip__title">{active.title}</span>
+        <span className={`run-chip__time num${over ? ' run-chip__time--over' : ''}`}>
+          {over && '+'}
+          {formatClock(shown)}
+        </span>
+      </button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={running ? t().pause : t().resume}
+        onClick={() =>
+          dispatch(
+            running
+              ? { type: 'timer/pause', at: Date.now() }
+              : { type: 'timer/start', id: active.id, at: Date.now() }
+          )
+        }
+      >
+        {running ? <PauseIcon width={13} height={13} /> : <PlayIcon width={13} height={13} />}
+      </Button>
+    </div>
+  )
+}
+
+/**
+ * The window's own title bar, drawn by the app: one strip across the whole
+ * window, above all three columns. It carries the day total and the control
+ * cluster — the only home either of them has now, so neither hops between the
+ * statistics column, a floating chip and the timer bar any more.
+ *
+ * Everything that is not a control is a drag handle, which is what makes the
+ * strip a title bar rather than just a row: see `-webkit-app-region` in the
+ * stylesheet. On macOS the real traffic lights float over its left end, so it
+ * keeps a gap clear for them — except in full screen, where they are gone.
+ */
+function AppBar({
+  statsExpanded,
+  statsLabel,
+  onToggleStats,
+  onOpenSettings
+}: {
+  statsExpanded: boolean
+  statsLabel: string
+  onToggleStats: () => void
+  onOpenSettings: () => void
+}): React.JSX.Element {
+  const [fullScreen, setFullScreen] = useState(false)
+  useEffect(() => window.tracker.onFullScreenChange(setFullScreen), [])
+  const inset = window.tracker.overlayControls && !fullScreen
+  return (
+    <header className="appbar" data-inset={inset ? 'lights' : 'none'}>
+      <ControlCluster
+        statsExpanded={statsExpanded}
+        statsLabel={statsLabel}
+        onToggleStats={onToggleStats}
+        onOpenSettings={onOpenSettings}
+      />
+      <span className="appbar__divider" aria-hidden="true" />
+      <ViewSwitch />
+      <span className="appbar__spacer" />
+      <RunningChip />
+    </header>
   )
 }
 
 function Workspace(): React.JSX.Element {
   const { state, dismissRecovery } = useStore()
+  const { view } = useNotes()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [statsShown, setStatsShown] = useState(readStatsPref)
@@ -192,104 +306,85 @@ function Workspace(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey, { capture: true })
   })
 
+  // Outside the ready check on purpose: without the bar there is nothing to
+  // drag the window by while the database opens.
+  const appBar = (
+    <AppBar
+      statsExpanded={narrow ? statsDrawer : statsShown}
+      statsLabel={statsVisible ? t().statsHide : t().statsShow}
+      onToggleStats={toggleStats}
+      onOpenSettings={() => setSettingsOpen(true)}
+    />
+  )
+
   if (!state.ready) {
     return (
-      <div style={{ display: 'grid', placeItems: 'center', height: '100dvh' }}>
-        <Spinner label={t().loading} />
+      <div className="app">
+        {appBar}
+        <div style={{ display: 'grid', placeItems: 'center', minHeight: 0 }}>
+          <Spinner label={t().loading} />
+        </div>
       </div>
     )
   }
 
   return (
-    <SidebarProvider
-      defaultOpen
-      storageKey="tracker.rail"
-      style={{ ['--mz-sidebar-w' as string]: '272px' }}
-    >
-      <TemplatesRail />
+    <div className="app">
+      {appBar}
+      {/* The tracker stays mounted under the notes: its timer effects — the
+        limit chime, the auto-advance — must keep running while you write. */}
+      <SidebarProvider
+        defaultOpen
+        storageKey="tracker.rail"
+        style={{
+          ['--mz-sidebar-w' as string]: '272px',
+          ...(view === 'notes' && { display: 'none' })
+        }}
+      >
+        <TemplatesRail />
 
-      <SidebarInset>
-        <div className="workspace" data-stats={statsVisible ? 'open' : 'collapsed'}>
-          {/* The right sidebar: the (brand-less) topbar above the statistics
-              panel, both sharing one grid track. Collapsing the statistics
-              hides the whole column; the floating chip below brings it back. */}
-          {/* Collapsed, the column is clipped to zero width but its buttons
-              would stay in the tab order; inert removes them for real. */}
-          <div
-            className={`rightbar${timerCompact ? ' rightbar--folded' : ''}`}
-            inert={!statsVisible && !narrow}
-          >
-            <header className="topbar" inert={timerCompact}>
-              <DayTotal />
-              <span className="topbar__spacer" />
-              <ControlCluster
-                statsExpanded={narrow ? statsDrawer : statsShown}
-                statsLabel={statsVisible ? t().statsHide : t().statsShow}
-                onToggleStats={toggleStats}
-                onOpenSettings={() => setSettingsOpen(true)}
-              />
-            </header>
-
-            {/* The slot stays mounted and clips: the panel keeps its own width
+        <SidebarInset>
+          <div className="workspace" data-stats={statsVisible ? 'open' : 'collapsed'}>
+            {/* The statistics column, alone in its grid track now that the day
+              total and the controls live in the title bar. Collapsed, it is
+              clipped to zero width but its buttons would stay in the tab
+              order; inert removes them for real. */}
+            <div className="rightbar" inert={!statsVisible && !narrow}>
+              {/* The slot stays mounted and clips: the panel keeps its own width
                 while the grid track shrinks, so nothing reflows mid-animation. */}
-            <div className="stats-slot" id="stats-column">
-              <StatsPanel onExport={() => setExportOpen(true)} />
+              <div className="stats-slot" id="stats-column">
+                <StatsPanel onExport={() => setExportOpen(true)} />
+              </div>
+            </div>
+
+            <div className="column">
+              <TimerStage compact={timerCompact} hotkeys={view === 'tracker'} />
+              <QueueList onScrolled={setTimerCompact} />
             </div>
           </div>
+        </SidebarInset>
 
-          <div className="column">
-            {/* Folded, the bar absorbs the topbar's whole crew: day total and
-                the control cluster ride at its right end while the topbar
-                itself collapses and the statistics rise into its place. */}
-            <TimerStage
-              compact={timerCompact}
-              barExtras={
-                <>
-                  <DayTotal />
-                  <ControlCluster
-                    statsExpanded={narrow ? statsDrawer : statsShown}
-                    statsLabel={statsVisible ? t().statsHide : t().statsShow}
-                    onToggleStats={toggleStats}
-                    onOpenSettings={() => setSettingsOpen(true)}
-                  />
-                </>
-              }
-            />
-            <QueueList onScrolled={setTimerCompact} />
-          </div>
-        </div>
+        <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+        <ExportDialog open={exportOpen} onOpenChange={setExportOpen} />
 
-        {/* The right column is folded: the same cluster floats in its corner —
-            unless the timer bar is holding it already. */}
-        {!narrow && !statsVisible && !timerCompact && (
-          <div className="topbar topbar--floating">
-            <ControlCluster
-              statsExpanded={false}
-              statsLabel={t().statsShow}
-              onToggleStats={toggleStats}
-              onOpenSettings={() => setSettingsOpen(true)}
-            />
-          </div>
-        )}
-      </SidebarInset>
-
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-      <ExportDialog open={exportOpen} onOpenChange={setExportOpen} />
-
-      {/* Below 1120px the third column is dropped; the same panel opens here
+        {/* Below 1120px the third column is dropped; the same panel opens here
           instead, so narrowing the window never hides the numbers for good. */}
-      <Sheet open={statsDrawer} onOpenChange={setStatsDrawer}>
-        <SheetContent side="right" style={{ width: 340 }}>
-          <SheetHeader>
-            <SheetTitle>{t().stats}</SheetTitle>
-            <SheetDescription>{t().statsSheetDesc}</SheetDescription>
-          </SheetHeader>
-          <StatsPanel inDrawer onExport={() => setExportOpen(true)} />
-        </SheetContent>
-      </Sheet>
+        <Sheet open={statsDrawer} onOpenChange={setStatsDrawer}>
+          <SheetContent side="right" style={{ width: 340 }}>
+            <SheetHeader>
+              <SheetTitle>{t().stats}</SheetTitle>
+              <SheetDescription>{t().statsSheetDesc}</SheetDescription>
+            </SheetHeader>
+            <StatsPanel inDrawer onExport={() => setExportOpen(true)} />
+          </SheetContent>
+        </Sheet>
+
+      </SidebarProvider>
+
+      {view === 'notes' && <NotesView />}
 
       <ToastHost />
-    </SidebarProvider>
+    </div>
   )
 }
 
@@ -298,7 +393,9 @@ export default function App(): React.JSX.Element {
     <MorzeThemeProvider defaultTheme="dark" storageKey="tracker.theme">
       <TooltipProvider delayDuration={300}>
         <StoreProvider>
-          <Workspace />
+          <NotesProvider>
+            <Workspace />
+          </NotesProvider>
         </StoreProvider>
       </TooltipProvider>
     </MorzeThemeProvider>

@@ -160,3 +160,124 @@ export const FlameIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
     <path d="M12 3s5 4.2 5 9a5 5 0 0 1-10 0c0-1.7.8-3 1.6-4 .2 1 .9 1.8 1.7 1.8 1 0 1.7-.9 1.7-2.2 0-1.7-.5-3.3-2-4.6z" />
   </Icon>
 )
+
+// ---- Notes and the editor's toolbar ----------------------------------------
+
+export const NoteIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5M9 13h6M9 17h4" />
+  </Icon>
+)
+
+export const TimerIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <circle cx="12" cy="13" r="8" />
+    <path d="M12 9v4l2.5 2M10 2h4" />
+  </Icon>
+)
+
+export const SearchIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </Icon>
+)
+
+export const LinkIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+    <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+  </Icon>
+)
+
+export const ImageIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <circle cx="9" cy="9" r="2" />
+    <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />
+  </Icon>
+)
+
+export const BulletListIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="M9 6h11M9 12h11M9 18h11" />
+    <circle cx="4.5" cy="6" r="1" fill="currentColor" />
+    <circle cx="4.5" cy="12" r="1" fill="currentColor" />
+    <circle cx="4.5" cy="18" r="1" fill="currentColor" />
+  </Icon>
+)
+
+export const OrderedListIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="M10 6h10M10 12h10M10 18h10M4 4.5l1.5-.5v5M3.8 14.2a1.4 1.4 0 0 1 2.4 1c0 1-2.4 2-2.4 3.3h2.6" />
+  </Icon>
+)
+
+export const ChecklistIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="6" height="6" rx="1.2" />
+    <path d="m4.5 16.5 1.5 1.5 3-3M13 7h8M13 17h8" />
+  </Icon>
+)
+
+export const QuoteIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="M4 5v14M9 8h11M9 12h11M9 16h7" />
+  </Icon>
+)
+
+export const CodeIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="m8 7-5 5 5 5M16 7l5 5-5 5" />
+  </Icon>
+)
+
+export const CodeBlockIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="m10 10-2 2 2 2M14 10l2 2-2 2" />
+  </Icon>
+)
+
+export const RuleIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="M3 12h18M7 7h10M7 17h10" opacity="0.45" />
+    <path d="M3 12h18" />
+  </Icon>
+)
+
+export const HighlighterIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="m9 11-5 5v3h3l5-5" />
+    <path d="m14.5 5.5 4 4L12 16l-4-4z" />
+    <path d="M14 21h7" />
+  </Icon>
+)
+
+export const TextColorIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="m6 16 6-12 6 12M8.2 11.5h7.6" />
+    <path d="M4 20.5h16" strokeWidth="2.5" />
+  </Icon>
+)
+
+export const UndoIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </Icon>
+)
+
+export const RedoIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+  </Icon>
+)
+
+export const ChevronDownIcon = (p: SVGProps<SVGSVGElement>): React.JSX.Element => (
+  <Icon {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+)

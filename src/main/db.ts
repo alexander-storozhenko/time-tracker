@@ -9,6 +9,7 @@ import {
   DEFAULT_SETTINGS,
   MANUAL_MAX_ENTRIES,
   MANUAL_MAX_NAME,
+  NOTE_MAX_TITLE,
   type Accent,
   type DayStats,
   type ExportInventory,
@@ -16,6 +17,7 @@ import {
   type ManualDraft,
   type ManualReport,
   type ManualReportSummary,
+  type Note,
   type PersistedState,
   type QueueItem,
   type QueueSnapshot,
@@ -88,9 +90,19 @@ CREATE TABLE IF NOT EXISTS manual_reports (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+-- Notes: Markdown documents, always read and written whole. Which tasks a note
+-- is attached to lives on the task (note_ids), not here.
+CREATE TABLE IF NOT EXISTS notes (
+  id         TEXT PRIMARY KEY,
+  title      TEXT    NOT NULL DEFAULT '',
+  body       TEXT    NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `
 
-const SCHEMA_VERSION = 5
+const SCHEMA_VERSION = 6
 
 /** `ALTER TABLE ADD COLUMN` has no `IF NOT EXISTS`, so ask first. */
 function addColumn(table: string, column: string, definition: string): void {
@@ -158,6 +170,7 @@ interface TemplateRow {
   overrun: number
   accent: string
   icon: string | null
+  note_ids: string | null
   created_at: number
 }
 
@@ -168,6 +181,20 @@ interface QueueRow extends TemplateRow {
   started_at: number | null
 }
 
+/** A damaged list costs the links, never the task. */
+function readNoteIds(raw: string | null): string[] {
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const noteIdsJson = (ids: string[] | undefined): string =>
+  JSON.stringify(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [])
+
 const toTemplate = (row: TemplateRow): Template => ({
   id: row.id,
   title: row.title,
@@ -176,6 +203,7 @@ const toTemplate = (row: TemplateRow): Template => ({
   overrun: row.overrun === 1,
   accent: row.accent as Accent,
   icon: row.icon,
+  noteIds: readNoteIds(row.note_ids),
   createdAt: row.created_at
 })
 
@@ -188,6 +216,7 @@ const toQueueItem = (row: QueueRow): QueueItem => ({
   overrun: row.overrun === 1,
   accent: row.accent as Accent,
   icon: row.icon,
+  noteIds: readNoteIds(row.note_ids),
   elapsedSec: row.elapsed_sec,
   status: row.status as QueueItem['status'],
   startedAt: row.started_at
@@ -331,6 +360,11 @@ export function open(): void {
     addColumn('templates', 'icon', 'TEXT')
     addColumn('queue_items', 'icon', 'TEXT')
   }
+  // v6: notes attached to tasks. The `notes` table itself comes from SCHEMA.
+  if (version < 6) {
+    addColumn('templates', 'note_ids', "TEXT NOT NULL DEFAULT '[]'")
+    addColumn('queue_items', 'note_ids', "TEXT NOT NULL DEFAULT '[]'")
+  }
 
   let importFailed = false
   if (version === 0) {
@@ -385,6 +419,7 @@ export function loadState(): PersistedState {
     sound: stored.sound ?? DEFAULT_SETTINGS.sound,
     autoAdvance: stored.autoAdvance ?? DEFAULT_SETTINGS.autoAdvance,
     pauseOnSleep: stored.pauseOnSleep ?? DEFAULT_SETTINGS.pauseOnSleep,
+    resumeAfterSleep: stored.resumeAfterSleep ?? DEFAULT_SETTINGS.resumeAfterSleep,
     language: stored.language ?? DEFAULT_SETTINGS.language
   }
 
@@ -603,7 +638,7 @@ export function saveTemplates(templates: Template[]): void {
   transaction(() => {
     db.exec('DELETE FROM templates')
     const insert = db.prepare(
-      'INSERT INTO templates (id, title, description, limit_sec, overrun, accent, icon, created_at, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO templates (id, title, description, limit_sec, overrun, accent, icon, note_ids, created_at, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
     templates.forEach((t, index) => {
       insert.run(
@@ -614,6 +649,7 @@ export function saveTemplates(templates: Template[]): void {
         bit(t.overrun),
         t.accent,
         t.icon ?? null,
+        noteIdsJson(t.noteIds),
         t.createdAt,
         index
       )
@@ -627,8 +663,8 @@ export function saveQueue(snapshot: QueueSnapshot): void {
     db.exec('DELETE FROM queue_items')
     const insert = db.prepare(
       `INSERT INTO queue_items
-       (id, template_id, title, description, limit_sec, overrun, accent, icon, elapsed_sec, status, started_at, position)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, template_id, title, description, limit_sec, overrun, accent, icon, note_ids, elapsed_sec, status, started_at, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     snapshot.queue.forEach((item, index) => {
       insert.run(
@@ -640,6 +676,7 @@ export function saveQueue(snapshot: QueueSnapshot): void {
         bit(item.overrun),
         item.accent,
         item.icon ?? null,
+        noteIdsJson(item.noteIds),
         Math.round(item.elapsedSec),
         item.status,
         item.startedAt ?? null,
@@ -799,4 +836,57 @@ export function addSession(session: Session): void {
     session.limitSec ?? null,
     bit(session.reachedLimit)
   )
+}
+
+// ---------------------------------------------------------------------------
+// Notes
+// ---------------------------------------------------------------------------
+
+interface NoteRow {
+  id: string
+  title: string
+  body: string
+  created_at: number
+  updated_at: number
+}
+
+const toNote = (row: NoteRow): Note => ({
+  id: row.id,
+  title: row.title,
+  body: row.body,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at
+})
+
+/** Every note, bodies included: a personal notebook is small enough to hold. */
+export function notes(): Note[] {
+  return rows<NoteRow>(db.prepare('SELECT * FROM notes ORDER BY updated_at DESC').all()).map(toNote)
+}
+
+/** Upsert from the renderer, which owns the id; the input is checked, not trusted. */
+export function saveNote(note: Note): void {
+  if (!isOpen() || !note || typeof note.id !== 'string' || note.id === '') return
+  const now = Date.now()
+  db.prepare(
+    `INSERT INTO notes (id, title, body, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       title = excluded.title, body = excluded.body, updated_at = excluded.updated_at`
+  ).run(
+    note.id,
+    String(note.title ?? '').slice(0, NOTE_MAX_TITLE),
+    String(note.body ?? ''),
+    Number.isFinite(note.createdAt) ? note.createdAt : now,
+    Number.isFinite(note.updatedAt) ? note.updatedAt : now
+  )
+}
+
+export function deleteNote(id: string): void {
+  if (!isOpen()) return
+  db.prepare('DELETE FROM notes WHERE id = ?').run(id)
+}
+
+/** Every note body, for working out which stored pictures are still in use. */
+export function noteBodies(): string[] {
+  return rows<{ body: string }>(db.prepare('SELECT body FROM notes').all()).map((r) => r.body)
 }

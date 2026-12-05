@@ -43,6 +43,8 @@ export interface Template {
   accent: Accent
   /** Emoji shown on the card; `null` falls back to the initials/colour chip. */
   icon: string | null
+  /** Notes attached to the task, by id; see `Note`. */
+  noteIds: string[]
   createdAt: number
 }
 
@@ -61,6 +63,12 @@ export interface QueueItem {
   overrun: boolean
   accent: Accent
   icon: string | null
+  /**
+   * Notes attached to this task. Copied from the template when queued, and
+   * kept in step with it afterwards: attaching a note to a queued task attaches
+   * it to the template too, so tomorrow's copy still has it.
+   */
+  noteIds: string[]
   /** Seconds banked from every completed run of this item. */
   elapsedSec: number
   status: QueueStatus
@@ -103,6 +111,13 @@ export interface Settings {
    * deliberately tracks wall-clock time, naps included.
    */
   pauseOnSleep: boolean
+  /**
+   * Start the stretch again by itself once the machine wakes, so a lid closed
+   * mid-task picks up where it left off. Only meaningful with `pauseOnSleep`
+   * on — without the pause there is nothing to resume. Where the screen locks
+   * on sleep the restart waits for the unlock: waking in a bag is not working.
+   */
+  resumeAfterSleep: boolean
   language: AppLanguage
 }
 
@@ -179,6 +194,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: true,
   autoAdvance: false,
   pauseOnSleep: true,
+  resumeAfterSleep: true,
   language: 'system'
 }
 
@@ -313,3 +329,28 @@ export const MANUAL_MAX_HOURS = 24
  * about what is worth typing, a validator about what is sane.
  */
 export const MANUAL_MIN_HOURS = 0.1
+
+// ---------------------------------------------------------------------------
+// Notes
+// ---------------------------------------------------------------------------
+
+/**
+ * A free-form document written in the notes section. The body is Markdown;
+ * what plain Markdown cannot say — a text colour, a highlight, an image's
+ * width — is kept as inline HTML inside it, the way any Markdown renderer
+ * expects. Images are files beside the database, linked by `NOTE_MEDIA_URL`.
+ */
+export interface Note {
+  id: string
+  title: string
+  body: string
+  createdAt: number
+  updatedAt: number
+}
+
+/** Where a note's pictures are served from; see `notes-media.ts` in main. */
+export const NOTE_MEDIA_SCHEME = 'tracker-media'
+export const NOTE_MEDIA_URL = `${NOTE_MEDIA_SCHEME}://image/`
+export const NOTE_MAX_TITLE = 200
+/** A pasted screenshot is a few MB at most; anything far past that is a mistake. */
+export const NOTE_MAX_IMAGE_BYTES = 25 * 1024 * 1024

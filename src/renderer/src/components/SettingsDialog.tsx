@@ -23,20 +23,28 @@ function Row({
   label,
   hint,
   checked,
-  onChange
+  onChange,
+  disabled = false
 }: {
   label: string
   hint: string
   checked: boolean
   onChange: (value: boolean) => void
+  /** For a setting that only means something while another one is on. */
+  disabled?: boolean
 }): React.JSX.Element {
   return (
-    <div className="setting-row">
+    <div className="setting-row" style={disabled ? { opacity: 0.5 } : undefined}>
       <div>
         <div className="setting-row__text">{label}</div>
         <div className="setting-row__hint">{hint}</div>
       </div>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+      <Switch
+        checked={checked}
+        onCheckedChange={onChange}
+        disabled={disabled}
+        aria-label={label}
+      />
     </div>
   )
 }
@@ -71,6 +79,15 @@ export function SettingsDialog({ open, onOpenChange }: Props): React.JSX.Element
             hint={t().pauseOnSleepHint}
             checked={state.settings.pauseOnSleep}
             onChange={(pauseOnSleep) => set({ pauseOnSleep })}
+          />
+          {/* Nothing to resume when the clock never paused, so this one follows
+              the switch above rather than standing on its own. */}
+          <Row
+            label={t().resumeAfterSleepLabel}
+            hint={t().resumeAfterSleepHint}
+            checked={state.settings.resumeAfterSleep}
+            disabled={!state.settings.pauseOnSleep}
+            onChange={(resumeAfterSleep) => set({ resumeAfterSleep })}
           />
           <Row
             label={t().soundLabel}

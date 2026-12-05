@@ -37,6 +37,8 @@ export interface Dict {
   // Sleep-pause toast
   sleepPausedTitle: string
   sleepPausedBody: string
+  sleepResumedTitle: string
+  sleepResumedBody: string
 
   // Timer stage
   timer: string
@@ -121,6 +123,8 @@ export interface Dict {
   notifHint: string
   pauseOnSleepLabel: string
   pauseOnSleepHint: string
+  resumeAfterSleepLabel: string
+  resumeAfterSleepHint: string
   languageLabel: string
   languageHint: string
   langSystem: string
@@ -211,6 +215,72 @@ export interface Dict {
   unitMin: string
   lessThanMin: string
   zeroMin: string
+
+  notes: NotesDict
+}
+
+/** Colours offered for text and highlights; values live in `NoteToolbar`. */
+export type NoteColor = 'red' | 'orange' | 'yellow' | 'green' | 'teal' | 'blue' | 'purple' | 'pink' | 'gray'
+
+/** The notes section, its editor and the task ↔ note links. */
+export interface NotesDict {
+  viewTracker: string
+  viewNotes: string
+  viewSwitchAria: string
+  sectionAria: string
+  listAria: string
+  search: string
+  newNote: string
+  untitled: string
+  titlePlaceholder: string
+  bodyPlaceholder: string
+  empty: string
+  emptyHint: string
+  noMatch: string
+  noneSelected: string
+  deleteNote: string
+  deleteConfirm: string
+  edited: (when: string) => string
+  tasks: string
+  linkTask: string
+  taskSearch: string
+  noTasks: string
+  unlinkAria: (title: string) => string
+  openAria: (title: string) => string
+  taskNotes: string
+  taskNotesAria: (title: string, count: number) => string
+  taskNotesNone: string
+  attachExisting: string
+  noteSearch: string
+  noOtherNotes: string
+  imageFailed: string
+  imageUnsupported: string
+  backToTimer: string
+  toolbarAria: string
+  paragraph: string
+  heading: (level: number) => string
+  bold: string
+  italic: string
+  underline: string
+  strike: string
+  code: string
+  textColor: string
+  highlight: string
+  noColor: string
+  colors: Record<NoteColor, string>
+  bulletList: string
+  orderedList: string
+  taskList: string
+  quote: string
+  codeBlock: string
+  rule: string
+  link: string
+  linkPlaceholder: string
+  linkApply: string
+  linkRemove: string
+  image: string
+  undo: string
+  redo: string
 }
 
 /** 1 задача, 2 задачи, 5 задач. */
@@ -247,6 +317,8 @@ const RU: Dict = {
 
   sleepPausedTitle: 'Таймер на паузе',
   sleepPausedBody: 'Компьютер уходил в сон — время до засыпания сохранено, сон в работу не записан.',
+  sleepResumedTitle: 'Таймер продолжен',
+  sleepResumedBody: 'Компьютер уходил в сон — сон в работу не записан, отсчёт пошёл дальше.',
 
   timer: 'Таймер',
   noLimit: 'без лимита',
@@ -343,6 +415,9 @@ const RU: Dict = {
   pauseOnSleepLabel: 'Пауза при сне компьютера',
   pauseOnSleepHint:
     'Когда компьютер засыпает, таймер встаёт на паузу — сон не идёт в зачёт. Выключено — часы идут сквозь сон.',
+  resumeAfterSleepLabel: 'Продолжать после пробуждения',
+  resumeAfterSleepHint:
+    'Проснулся компьютер — таймер сам идёт дальше с той же задачи. Если сон запирает экран, отсчёт ждёт разблокировки.',
   languageLabel: 'Язык',
   languageHint: 'Интерфейс, отчёты и меню.',
   langSystem: 'Системный',
@@ -429,7 +504,80 @@ const RU: Dict = {
   unitH: 'ч',
   unitMin: 'мин',
   lessThanMin: '<1 мин',
-  zeroMin: '0 мин'
+  zeroMin: '0 мин',
+
+  notes: {
+    viewTracker: 'Трекер',
+    viewNotes: 'Заметки',
+    viewSwitchAria: 'Раздел',
+    sectionAria: 'Заметки',
+    listAria: 'Список заметок',
+    search: 'Поиск по заметкам',
+    newNote: 'Новая заметка',
+    untitled: 'Без названия',
+    titlePlaceholder: 'Заголовок',
+    bodyPlaceholder: 'Пишите… Markdown работает: # заголовок, **жирный**, - список, [ ] чек-лист',
+    empty: 'Заметок пока нет',
+    emptyHint: 'Создайте первую здесь — или прямо из задачи.',
+    noMatch: 'Ничего не нашлось',
+    noneSelected: 'Выберите заметку слева или создайте новую.',
+    deleteNote: 'Удалить заметку',
+    deleteConfirm: 'Точно удалить?',
+    edited: (when) => `Изменено ${when}`,
+    tasks: 'Задачи',
+    linkTask: 'Привязать к задаче',
+    taskSearch: 'Найти задачу',
+    noTasks: 'Подходящих задач нет',
+    unlinkAria: (title) => `Отвязать «${title}»`,
+    openAria: (title) => `Открыть заметку «${title}»`,
+    taskNotes: 'Заметки задачи',
+    taskNotesAria: (title, count) =>
+      count === 0
+        ? `Заметки задачи «${title}»`
+        : `Заметки задачи «${title}»: ${count} ${ruPlural(count, 'заметка', 'заметки', 'заметок')}`,
+    taskNotesNone: 'К задаче пока ничего не привязано.',
+    attachExisting: 'Прикрепить существующую',
+    noteSearch: 'Найти заметку',
+    noOtherNotes: 'Других заметок нет',
+    imageFailed: 'Не удалось вставить картинку',
+    imageUnsupported: 'Поддерживаются PNG, JPEG, GIF, WebP и AVIF до 25 МБ.',
+    backToTimer: 'Вернуться к таймеру',
+    toolbarAria: 'Форматирование',
+    paragraph: 'Обычный текст',
+    heading: (level) => `Заголовок ${level}`,
+    bold: 'Жирный',
+    italic: 'Курсив',
+    underline: 'Подчёркнутый',
+    strike: 'Зачёркнутый',
+    code: 'Код в строке',
+    textColor: 'Цвет текста',
+    highlight: 'Выделение цветом',
+    noColor: 'Без цвета',
+    colors: {
+      red: 'Красный',
+      orange: 'Оранжевый',
+      yellow: 'Жёлтый',
+      green: 'Зелёный',
+      teal: 'Бирюзовый',
+      blue: 'Синий',
+      purple: 'Фиолетовый',
+      pink: 'Розовый',
+      gray: 'Серый'
+    },
+    bulletList: 'Маркированный список',
+    orderedList: 'Нумерованный список',
+    taskList: 'Чек-лист',
+    quote: 'Цитата',
+    codeBlock: 'Блок кода',
+    rule: 'Разделитель',
+    link: 'Ссылка',
+    linkPlaceholder: 'https://…',
+    linkApply: 'Применить',
+    linkRemove: 'Убрать ссылку',
+    image: 'Вставить картинку',
+    undo: 'Отменить',
+    redo: 'Повторить'
+  }
 }
 
 const EN: Dict = {
@@ -457,6 +605,8 @@ const EN: Dict = {
 
   sleepPausedTitle: 'Timer paused',
   sleepPausedBody: 'The computer went to sleep — time up to that point was saved; the sleep itself was not logged.',
+  sleepResumedTitle: 'Timer resumed',
+  sleepResumedBody: 'The computer went to sleep — the sleep was not logged, and the clock is running again.',
 
   timer: 'Timer',
   noLimit: 'no limit',
@@ -553,6 +703,9 @@ const EN: Dict = {
   pauseOnSleepLabel: 'Pause when the computer sleeps',
   pauseOnSleepHint:
     'When the machine suspends, the timer pauses — sleep does not count. Off, the clock runs straight through.',
+  resumeAfterSleepLabel: 'Resume after waking',
+  resumeAfterSleepHint:
+    'Once the machine is back, the timer carries on with the same task. Where sleep locks the screen, it waits for the unlock.',
   languageLabel: 'Language',
   languageHint: 'Interface, reports and the menu.',
   langSystem: 'System',
@@ -639,7 +792,80 @@ const EN: Dict = {
   unitH: 'h',
   unitMin: 'min',
   lessThanMin: '<1 min',
-  zeroMin: '0 min'
+  zeroMin: '0 min',
+
+  notes: {
+    viewTracker: 'Tracker',
+    viewNotes: 'Notes',
+    viewSwitchAria: 'Section',
+    sectionAria: 'Notes',
+    listAria: 'Notes list',
+    search: 'Search notes',
+    newNote: 'New note',
+    untitled: 'Untitled',
+    titlePlaceholder: 'Title',
+    bodyPlaceholder: 'Write… Markdown works: # heading, **bold**, - list, [ ] checklist',
+    empty: 'No notes yet',
+    emptyHint: 'Create the first one here — or straight from a task.',
+    noMatch: 'Nothing found',
+    noneSelected: 'Pick a note on the left or create a new one.',
+    deleteNote: 'Delete note',
+    deleteConfirm: 'Really delete?',
+    edited: (when) => `Edited ${when}`,
+    tasks: 'Tasks',
+    linkTask: 'Attach to a task',
+    taskSearch: 'Find a task',
+    noTasks: 'No matching tasks',
+    unlinkAria: (title) => `Detach “${title}”`,
+    openAria: (title) => `Open note “${title}”`,
+    taskNotes: 'Task notes',
+    taskNotesAria: (title, count) =>
+      count === 0
+        ? `Notes for “${title}”`
+        : `Notes for “${title}”: ${count} ${count === 1 ? 'note' : 'notes'}`,
+    taskNotesNone: 'Nothing is attached to this task yet.',
+    attachExisting: 'Attach an existing one',
+    noteSearch: 'Find a note',
+    noOtherNotes: 'No other notes',
+    imageFailed: 'Could not insert the image',
+    imageUnsupported: 'PNG, JPEG, GIF, WebP and AVIF up to 25 MB are supported.',
+    backToTimer: 'Back to the timer',
+    toolbarAria: 'Formatting',
+    paragraph: 'Normal text',
+    heading: (level) => `Heading ${level}`,
+    bold: 'Bold',
+    italic: 'Italic',
+    underline: 'Underline',
+    strike: 'Strikethrough',
+    code: 'Inline code',
+    textColor: 'Text colour',
+    highlight: 'Highlight',
+    noColor: 'No colour',
+    colors: {
+      red: 'Red',
+      orange: 'Orange',
+      yellow: 'Yellow',
+      green: 'Green',
+      teal: 'Teal',
+      blue: 'Blue',
+      purple: 'Purple',
+      pink: 'Pink',
+      gray: 'Grey'
+    },
+    bulletList: 'Bulleted list',
+    orderedList: 'Numbered list',
+    taskList: 'Checklist',
+    quote: 'Quote',
+    codeBlock: 'Code block',
+    rule: 'Divider',
+    link: 'Link',
+    linkPlaceholder: 'https://…',
+    linkApply: 'Apply',
+    linkRemove: 'Remove link',
+    image: 'Insert image',
+    undo: 'Undo',
+    redo: 'Redo'
+  }
 }
 
 const DICTS: Record<Lang, Dict> = { ru: RU, en: EN }

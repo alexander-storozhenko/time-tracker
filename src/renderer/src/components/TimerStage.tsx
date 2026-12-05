@@ -39,13 +39,12 @@ function shapeOf(item: QueueItem | null, elapsed: number): Shape {
 
 export function TimerStage({
   compact = false,
-  barExtras
+  hotkeys = true
 }: {
   /** Driven by the queue's scroll: true morphs the dial into the header bar. */
   compact?: boolean
-  /** Rendered at the bar's right end — the topbar's contents move in here
-   *  while their own container is folded away. */
-  barExtras?: React.ReactNode
+  /** Off while another section fills the window: Space belongs to it then. */
+  hotkeys?: boolean
 }): React.JSX.Element {
   const { state, dispatch, now } = useStore()
 
@@ -131,6 +130,7 @@ export function TimerStage({
   // Space is the transport key everywhere else; make it work here too.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (!hotkeys) return
       const target = event.target as HTMLElement | null
       const typing =
         target?.tagName === 'INPUT' ||
@@ -220,7 +220,6 @@ export function TimerStage({
                 <StopIcon width={14} height={14} />
               </Button>
             </span>
-            {barExtras && <span className="stage-bar__extras">{barExtras}</span>}
             {/* Limited tasks fill toward the limit; a stopwatch sweeps a lap
                 a minute (keyed so the reset jumps instead of animating back). */}
             <span

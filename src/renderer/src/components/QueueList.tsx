@@ -8,6 +8,7 @@ import { formatClock, formatLimit } from '@/lib/time'
 import { EmojiIcon } from './EmojiIcon'
 import { GripIcon, PencilIcon, PlayIcon, TrashIcon } from './icons'
 import { TemplateDialog } from './TemplateDialog'
+import { TaskNotesButton } from './notes/TaskNotesButton'
 import { TEMPLATE_DRAG_TYPE } from './TemplatesRail'
 
 const QUEUE_DRAG_TYPE = 'application/x-tracker-queue'
@@ -65,6 +66,8 @@ export function QueueList({
       // Any open modal owns the wheel entirely — including over the backdrop,
       // where scrolling (and folding) the canvas behind it reads as broken.
       if (document.querySelector('[role="dialog"]')) return
+      // Another section fills the window and the queue is hidden under it.
+      if (queue.offsetParent === null) return
       const target = event.target as Element | null
       // Another scrolling surface (a side panel) owns this wheel — unless it
       // is the queue itself, whose native scroll should still fold the dial.
@@ -139,6 +142,7 @@ export function QueueList({
         type: 'queue/add',
         templateId: template.id,
         index,
+        noteIds: template.noteIds,
         draft: templateToDraft(template)
       })
       return
@@ -355,6 +359,7 @@ function QueueRow({
           </TooltipTrigger>
           <TooltipContent>{done ? t().restartTask : t().makeCurrent}</TooltipContent>
         </Tooltip>
+        <TaskNotesButton title={item.title} noteIds={item.noteIds} itemId={item.id} />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

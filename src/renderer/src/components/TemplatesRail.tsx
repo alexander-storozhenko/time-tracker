@@ -22,6 +22,7 @@ import { templateToDraft, useStore, type NewTemplate } from '@/lib/store'
 import { EmojiIcon } from './EmojiIcon'
 import { PencilIcon, PlusIcon, TrashIcon } from './icons'
 import { TemplateDialog } from './TemplateDialog'
+import { TaskNotesButton } from './notes/TaskNotesButton'
 
 export const TEMPLATE_DRAG_TYPE = 'application/x-tracker-template'
 
@@ -94,6 +95,7 @@ function TemplateCard({
       </div>
 
       <div className="tpl__actions mz-sidebar-hide-collapsed">
+        <TaskNotesButton title={template.title} noteIds={template.noteIds} templateId={template.id} />
         <Button
           variant="ghost"
           size="icon-xs"
@@ -144,6 +146,7 @@ export function TemplatesRail(): React.JSX.Element {
     dispatch({
       type: 'queue/add',
       templateId: template.id,
+      noteIds: template.noteIds,
       draft: templateToDraft(template)
     })
   }
@@ -156,7 +159,7 @@ export function TemplatesRail(): React.JSX.Element {
   return (
     <Sidebar collapsible="icon" side="left" variant="sidebar">
       <SidebarHeader>
-        {/* The app's brand lives here now, not in the topbar. The whole block
+        {/* The app's brand lives here, not in the title bar. The whole block
             hides when collapsed, so the trigger keeps the rail's centre line. */}
         <div className="rail__head mz-sidebar-hide-collapsed">
           <img className="rail__logo" src={logoUrl} alt="" width={22} height={22} />
