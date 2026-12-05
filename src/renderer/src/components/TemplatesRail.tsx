@@ -1,143 +1,143 @@
 import { useState } from 'react'
 import {
-  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Empty,
+  EmptyDescription,
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
   Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuButton,
+  SidebarMenuItem,
   SidebarTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  useSidebar
+  badgeVariants
 } from '@morze/ui'
 import type { Template } from '@shared/types'
 import logoUrl from '@/assets/logo.png'
-import { initials, tone } from '@/lib/accents'
+import { accentTone, initials } from '@/lib/accents'
 import { t } from '@/lib/i18n'
 import { formatLimit } from '@/lib/time'
 import { templateToDraft, useStore, type NewTemplate } from '@/lib/store'
 import { EmojiIcon } from './EmojiIcon'
-import { PencilIcon, PlusIcon, TrashIcon } from './icons'
+import { MoreIcon, NoteIcon, PencilIcon, PlusIcon, TrashIcon } from './icons'
 import { TemplateDialog } from './TemplateDialog'
-import { TaskNotesButton } from './notes/TaskNotesButton'
+import { TaskNotesPanel, useNoteCount } from './notes/TaskNotesButton'
 
 export const TEMPLATE_DRAG_TYPE = 'application/x-tracker-template'
 
-function TemplateCard({
+function TemplateItem({
   template,
-  collapsed,
   onEdit,
   onRemove,
   onAdd
 }: {
   template: Template
-  collapsed: boolean
   onEdit: () => void
   onRemove: () => void
   onAdd: () => void
 }): React.JSX.Element {
   const [dragging, setDragging] = useState(false)
-
-  const card = (
-    <div
-      className={`tpl${dragging ? ' tpl--dragging' : ''}`}
-      style={tone(template.accent)}
-      draggable
-      role="button"
-      tabIndex={0}
-      // Dragging is the fast path, but never the only one: a click appends the
-      // template to the queue, which is what keyboard and touch users get.
-      aria-label={t().tplAria(
-        template.title,
-        formatLimit(template.limitSec),
-        template.overrun && template.limitSec !== null
-      )}
-      onClick={onAdd}
-      onKeyDown={(e) => {
-        // Keys on the nested edit/delete buttons bubble up here; acting on
-        // them would queue the template on top of the button's own action.
-        if (e.target !== e.currentTarget) return
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onAdd()
-        }
-      }}
-      onDragStart={(e) => {
-        e.dataTransfer.setData(TEMPLATE_DRAG_TYPE, template.id)
-        e.dataTransfer.effectAllowed = 'copy'
-        setDragging(true)
-      }}
-      onDragEnd={() => setDragging(false)}
-    >
-      <span className="tpl__strip" aria-hidden="true" />
-      {template.icon !== null && (
-        <span className="tpl__icon" aria-hidden="true">
-          <EmojiIcon icon={template.icon} size={18} />
-        </span>
-      )}
-      <span className="tpl__code" aria-hidden="true">
-        {template.icon !== null ? (
-          <EmojiIcon icon={template.icon} size={18} />
-        ) : (
-          initials(template.title)
-        )}
-      </span>
-
-      <div className="tpl__body mz-sidebar-hide-collapsed">
-        <div className="tpl__title">{template.title}</div>
-        <div className="tpl__meta">
-          {formatLimit(template.limitSec)}
-          {template.overrun && template.limitSec !== null && ` · ${t().overrunShort}`}
-        </div>
-      </div>
-
-      <div className="tpl__actions mz-sidebar-hide-collapsed">
-        <TaskNotesButton title={template.title} noteIds={template.noteIds} templateId={template.id} />
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t().editTemplateAria(template.title)}
-          onClick={(e) => {
-            e.stopPropagation()
-            onEdit()
-          }}
-        >
-          <PencilIcon width={15} height={15} />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t().deleteTemplateAria(template.title)}
-          onClick={(e) => {
-            e.stopPropagation()
-            onRemove()
-          }}
-        >
-          <TrashIcon width={15} height={15} />
-        </Button>
-      </div>
-    </div>
-  )
-
-  if (!collapsed) return card
+  const [notesOpen, setNotesOpen] = useState(false)
+  const noteCount = useNoteCount(template.noteIds)
+  const limit = formatLimit(template.limitSec)
+  const overrun = template.overrun && template.limitSec !== null
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{card}</TooltipTrigger>
-      <TooltipContent side="right">
-        {template.title} · {formatLimit(template.limitSec)}
-      </TooltipContent>
-    </Tooltip>
+    <SidebarMenuItem style={accentTone(template.accent)}>
+      {/* Dragging is the fast path, but never the only one: a click appends
+          the template to the queue, which is what keyboard users get. */}
+      <SidebarMenuButton
+        size="lg"
+        className="tpl"
+        data-dragging={dragging || undefined}
+        tooltip={`${template.title} · ${limit}`}
+        aria-label={t().tplAria(template.title, limit, overrun)}
+        draggable
+        onClick={onAdd}
+        onDragStart={(e) => {
+          e.dataTransfer.setData(TEMPLATE_DRAG_TYPE, template.id)
+          e.dataTransfer.effectAllowed = 'copy'
+          setDragging(true)
+        }}
+        onDragEnd={() => setDragging(false)}
+      >
+        {/* An <i>, not a <span>: the collapsed rail keeps only non-span
+            children of the button, so this chip is what stays. */}
+        <i className={`${badgeVariants({ variant: 'soft' })} tpl__chip`} aria-hidden="true">
+          {template.icon !== null ? (
+            <EmojiIcon icon={template.icon} size={16} />
+          ) : (
+            initials(template.title)
+          )}
+        </i>
+        <span className="tpl__text">
+          <span className="tpl__title">{template.title}</span>
+          <span className="tpl__meta">
+            {limit}
+            {overrun && ` · ${t().overrunShort}`}
+            {noteCount > 0 && ` · ${t().notes.viewNotes.toLowerCase()} ${noteCount}`}
+          </span>
+        </span>
+      </SidebarMenuButton>
+
+      <Popover open={notesOpen} onOpenChange={setNotesOpen}>
+        <DropdownMenu>
+          <PopoverAnchor asChild>
+            <DropdownMenuTrigger asChild>
+              <SidebarMenuAction showOnHover aria-label={t().templateMenuAria(template.title)}>
+                <MoreIcon />
+              </SidebarMenuAction>
+            </DropdownMenuTrigger>
+          </PopoverAnchor>
+          <DropdownMenuContent
+            align="start"
+            side="right"
+            // The notes popover takes the focus next; handing it back to the
+            // trigger would count as a press outside and close it at once.
+            onCloseAutoFocus={(e) => e.preventDefault()}
+          >
+            <DropdownMenuItem onSelect={() => setNotesOpen(true)}>
+              <NoteIcon width={15} height={15} />
+              {t().notes.taskNotes}
+              {noteCount > 0 && ` (${noteCount})`}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onEdit}>
+              <PencilIcon width={15} height={15} />
+              {t().edit}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+              <TrashIcon width={15} height={15} />
+              {t().deleteWord}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <PopoverContent side="right" align="start" className="notes-pop">
+          <TaskNotesPanel
+            title={template.title}
+            noteIds={template.noteIds}
+            templateId={template.id}
+            onNavigate={() => setNotesOpen(false)}
+          />
+        </PopoverContent>
+      </Popover>
+    </SidebarMenuItem>
   )
 }
 
 export function TemplatesRail(): React.JSX.Element {
   const { state, dispatch } = useStore()
-  const { state: sidebarState, isMobile } = useSidebar()
-  const collapsed = sidebarState === 'collapsed' && !isMobile
 
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Template | null>(null)
@@ -162,8 +162,8 @@ export function TemplatesRail(): React.JSX.Element {
         {/* The app's brand lives here, not in the title bar. The whole block
             hides when collapsed, so the trigger keeps the rail's centre line. */}
         <div className="rail__head mz-sidebar-hide-collapsed">
-          <img className="rail__logo" src={logoUrl} alt="" width={22} height={22} />
-          <b className="rail__title">Time Tracker</b>
+          <img src={logoUrl} alt="" width={22} height={22} />
+          <b>Time Tracker</b>
         </div>
         <SidebarTrigger className="mz-sidebar-push" />
       </SidebarHeader>
@@ -172,34 +172,34 @@ export function TemplatesRail(): React.JSX.Element {
         <SidebarGroup>
           <SidebarGroupLabel>{t().templates}</SidebarGroupLabel>
           <SidebarGroupContent>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-              <Button
-                variant="secondary"
-                className="rail__new"
-                onClick={() => setCreating(true)}
-                aria-label={t().createTemplate}
-              >
-                <PlusIcon />
-                <span className="mz-sidebar-hide-collapsed">{t().newTemplate}</span>
-              </Button>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  tooltip={t().newTemplate}
+                  aria-label={t().createTemplate}
+                  onClick={() => setCreating(true)}
+                >
+                  <PlusIcon />
+                  <span>{t().newTemplate}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
 
               {state.templates.map((template) => (
-                <TemplateCard
+                <TemplateItem
                   key={template.id}
                   template={template}
-                  collapsed={collapsed}
                   onAdd={() => addToQueue(template)}
                   onEdit={() => setEditing(template)}
                   onRemove={() => dispatch({ type: 'template/remove', id: template.id })}
                 />
               ))}
+            </SidebarMenu>
 
-              {state.templates.length === 0 && (
-                <p className="empty mz-sidebar-hide-collapsed">
-                  {t().railEmpty}
-                </p>
-              )}
-            </div>
+            {state.templates.length === 0 && (
+              <Empty className="mz-sidebar-hide-collapsed">
+                <EmptyDescription>{t().railEmpty}</EmptyDescription>
+              </Empty>
+            )}
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>

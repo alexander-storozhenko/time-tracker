@@ -16,3 +16,15 @@ export function initials(title: string): string {
   const words = cleaned.split(/\s+/).slice(0, 2)
   return words.map((w) => w[0] ?? '').join('').toUpperCase() || '—'
 }
+
+/**
+ * The same accent as the kit's tone: everything the kit draws in a tone — a
+ * badge, a progress fill, a meter, a card's pressed rim — takes it from here.
+ */
+export function accentTone(accent: Accent): CSSProperties {
+  return {
+    ['--tone' as string]: `var(--accent-${accent})`,
+    ['--mz-tone' as string]: `rgb(var(--accent-${accent}))`,
+    ['--mz-tone-text' as string]: `rgb(var(--accent-${accent}))`
+  }
+}

@@ -1,7 +1,9 @@
+import { toast as kitToast } from '@morze/ui'
+
 /**
- * In-app notifications, decoupled from React: any module fires `toast()`, the
- * single `ToastHost` mounted in the shell listens and renders the stack. No
- * context is threaded through the tree for what is a fire-and-forget event.
+ * In-app notifications: a thin wording layer over the kit's own `toast()`,
+ * which any module can fire without a context. The kit's `Toaster`, mounted
+ * once in the shell, renders the stack.
  */
 
 export type ToastTone = 'info' | 'warning' | 'danger' | 'success'
@@ -15,22 +17,14 @@ export interface ToastInput {
   onClose?: () => void
 }
 
-export interface ToastItem extends ToastInput {
-  id: string
-}
-
-type Listener = (item: ToastItem) => void
-
-const listeners = new Set<Listener>()
-
 export function toast(input: ToastInput): void {
-  const item: ToastItem = { id: crypto.randomUUID(), ...input }
-  listeners.forEach((listener) => listener(item))
-}
-
-export function onToast(listener: Listener): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
+  kitToast({
+    title: input.title,
+    description: input.body,
+    tone: input.tone ?? 'info',
+    duration: input.duration === null ? Infinity : input.duration,
+    onOpenChange: (open) => {
+      if (!open) input.onClose?.()
+    }
+  })
 }

@@ -85,6 +85,8 @@ export interface Dict {
   tplAria: (title: string, limit: string, overrun: boolean) => string
   editTemplateAria: (title: string) => string
   deleteTemplateAria: (title: string) => string
+  templateMenuAria: (title: string) => string
+  deleteWord: string
   editTemplateTitle: string
   newTemplateTitle: string
   create: string
@@ -364,6 +366,8 @@ const RU: Dict = {
     `${title}, ${limit}${overrun ? ', продолжает считать сверх лимита' : ''}. Добавить в очередь`,
   editTemplateAria: (title) => `Изменить шаблон «${title}»`,
   deleteTemplateAria: (title) => `Удалить шаблон «${title}»`,
+  templateMenuAria: (title) => `Действия с шаблоном «${title}»`,
+  deleteWord: 'Удалить',
   editTemplateTitle: 'Изменить шаблон',
   newTemplateTitle: 'Новый шаблон',
   create: 'Создать',
@@ -652,6 +656,8 @@ const EN: Dict = {
     `${title}, ${limit}${overrun ? ', keeps counting past the limit' : ''}. Add to the queue`,
   editTemplateAria: (title) => `Edit template “${title}”`,
   deleteTemplateAria: (title) => `Delete template “${title}”`,
+  templateMenuAria: (title) => `Actions for “${title}”`,
+  deleteWord: 'Delete',
   editTemplateTitle: 'Edit template',
   newTemplateTitle: 'New template',
   create: 'Create',

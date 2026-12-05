@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { Badge, Button, Tooltip, TooltipContent, TooltipTrigger } from '@morze/ui'
+import {
+  Badge,
+  Button,
+  Card,
+  CardDescription,
+  CardTitle,
+  Progress,
+  SectionHeader,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger
+} from '@morze/ui'
 import type { QueueItem } from '@shared/types'
-import { tone } from '@/lib/accents'
+import { accentTone } from '@/lib/accents'
 import { elapsedOf, itemToDraft, templateToDraft, useStore, type NewTemplate } from '@/lib/store'
 import { t } from '@/lib/i18n'
 import { formatClock, formatLimit } from '@/lib/time'
@@ -164,25 +175,27 @@ export function QueueList({
     <section className="queue-wrap column" aria-label={t().queueAria}>
       {/* The heading sits outside the scroller: scrolled away, the first card
           bleeds into the timer above it with nothing to separate them. */}
-      <header className="queue__head">
-        {/* The heading is the current task's title; with nothing running the
-            line holds only the totals. */}
-        {active && (
-          <h2 className="label queue__now" style={{ margin: 0 }}>
-            {active.title}
-          </h2>
-        )}
-        <span className="queue__total num">
-          {state.queue.length === 0
-            ? t().queueEmptyWord
-            : t().queueSummary(state.queue.length, formatLimit(plannedSec || null))}
-        </span>
-        {doneCount > 0 && (
-          <Button variant="ghost" size="xs" onClick={() => dispatch({ type: 'queue/clearDone' })}>
-            {t().clearDone(doneCount)}
-          </Button>
-        )}
-      </header>
+      <SectionHeader
+        className="queue__head"
+        as="h2"
+        // The heading is the current task's title; with nothing running, the
+        // queue's own name, and the totals beside it either way.
+        title={active ? active.title : t().queueAria}
+        description={
+          <span className="num">
+            {state.queue.length === 0
+              ? t().queueEmptyWord
+              : t().queueSummary(state.queue.length, formatLimit(plannedSec || null))}
+          </span>
+        }
+        actions={
+          doneCount > 0 && (
+            <Button variant="ghost" size="xs" onClick={() => dispatch({ type: 'queue/clearDone' })}>
+              {t().clearDone(doneCount)}
+            </Button>
+          )
+        }
+      />
 
       <div
         ref={queueRef}
@@ -273,55 +286,44 @@ function QueueRow({
   onRemove
 }: RowProps): React.JSX.Element {
   const done = item.status === 'done'
-  const ratio = item.limitSec ? Math.min(1, elapsed / item.limitSec) : 0
   const over = item.limitSec !== null && elapsed > item.limitSec
 
-  const classes = [
-    'qitem',
-    isActive && 'qitem--active',
-    done && 'qitem--done',
-    dragging && 'qitem--dragging',
-    dropBefore && 'qitem--dropbefore'
-  ]
-    .filter(Boolean)
-    .join(' ')
-
   return (
-    <article
-      className={classes}
-      style={tone(item.accent)}
+    <Card
+      className="qitem"
+      pressed={isActive && !done}
+      data-done={done || undefined}
+      data-dragging={dragging || undefined}
+      data-dropbefore={dropBefore || undefined}
+      style={accentTone(item.accent)}
       draggable
       aria-label={`${index + 1}. ${item.title}`}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
     >
-      <span className="qitem__grip" aria-hidden="true" style={{ color: 'var(--mz-text-muted)' }}>
+      <span className="qitem__grip" aria-hidden="true">
         <GripIcon width={16} height={16} />
       </span>
 
       <div className="qitem__body">
-        <div className="qitem__title">
+        <CardTitle className="qitem__title">
           {isActive && !done && (
             <>
               {/* The "current" badge, reduced to a live dot in the task's tone. */}
-              <i className="qitem__pulse" aria-hidden="true" />
-              <span className="visually-hidden">{t().currentTaskSr}</span>
+              <i className="dot dot--live" aria-hidden="true" />
+              <span className="mz-sr-only">{t().currentTaskSr}</span>
             </>
           )}
-          {item.icon !== null && (
-            <span className="qitem__icon" aria-hidden="true">
-              <EmojiIcon icon={item.icon} size={16} />
-            </span>
-          )}
+          {item.icon !== null && <EmojiIcon icon={item.icon} size={16} />}
           <span className="qitem__title-text">{item.title}</span>
-        </div>
+        </CardTitle>
         {item.description !== '' && (
-          <div className="qitem__desc" title={item.description}>
+          <CardDescription className="qitem__desc" title={item.description}>
             {item.description}
-          </div>
+          </CardDescription>
         )}
         <div className="qitem__meta">
-          <span>{formatLimit(item.limitSec)}</span>
+          <Badge variant="outline">{formatLimit(item.limitSec)}</Badge>
           {item.limitSec !== null && over && (
             <Badge variant="soft" tone="danger">
               +{formatClock(elapsed - item.limitSec)}
@@ -334,9 +336,12 @@ function QueueRow({
           )}
         </div>
         {item.limitSec !== null && (
-          <div className="qitem__bar">
-            <i style={{ width: `${ratio * 100}%` }} />
-          </div>
+          <Progress
+            className="qitem__bar"
+            value={Math.min(elapsed, item.limitSec)}
+            max={item.limitSec}
+            aria-label={item.title}
+          />
         )}
       </div>
 
@@ -382,6 +387,6 @@ function QueueRow({
           <TrashIcon width={14} height={14} />
         </Button>
       </div>
-    </article>
+    </Card>
   )
 }

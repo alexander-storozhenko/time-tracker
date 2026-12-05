@@ -5,12 +5,18 @@ import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
   Input,
+  Kbd,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Separator,
+  Toggle,
+  ToggleGroup,
+  ToggleGroupItem,
   Tooltip,
   TooltipContent,
   TooltipTrigger
@@ -20,7 +26,6 @@ import { t, type NoteColor } from '@/lib/i18n'
 import { toast } from '@/lib/toast'
 import {
   BulletListIcon,
-  CheckIcon,
   ChecklistIcon,
   ChevronDownIcon,
   CodeBlockIcon,
@@ -131,9 +136,14 @@ export function NoteEditor({ initial, onChange, editorRef }: Props): React.JSX.E
   )
 }
 
+
 // ---------------------------------------------------------------------------
 // Toolbar
 // ---------------------------------------------------------------------------
+
+/** Mouse-down on a toolbar control must not take the focus — or the text
+ *  selection the control is about to act on — away from the document. */
+const keepSelection = (e: React.MouseEvent): void => e.preventDefault()
 
 function Toolbar({
   editor,
@@ -171,97 +181,99 @@ function Toolbar({
     <div className="note-toolbar" role="toolbar" aria-label={n.toolbarAria}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" className="tb-select" onMouseDown={(e) => e.preventDefault()}>
-            <span>{s.level === 0 ? n.paragraph : n.heading(s.level)}</span>
+          <Button variant="ghost" size="xs" className="note-toolbar__style" onMouseDown={keepSelection}>
+            {s.level === 0 ? n.paragraph : n.heading(s.level)}
             <ChevronDownIcon width={14} height={14} />
-          </button>
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <DropdownMenuItem onSelect={() => chain().setParagraph().run()}>
-            <span className="tb-menu-check">{s.level === 0 && <CheckIcon width={14} height={14} />}</span>
-            {n.paragraph}
-          </DropdownMenuItem>
-          {([1, 2, 3] as const).map((level) => (
-            <DropdownMenuItem key={level} onSelect={() => chain().toggleHeading({ level }).run()}>
-              <span className="tb-menu-check">
-                {s.level === level && <CheckIcon width={14} height={14} />}
-              </span>
-              <span className={`tb-menu-h tb-menu-h--${level}`}>{n.heading(level)}</span>
-            </DropdownMenuItem>
-          ))}
+          <DropdownMenuRadioGroup value={String(s.level)}>
+            <DropdownMenuRadioItem value="0" onSelect={() => chain().setParagraph().run()}>
+              {n.paragraph}
+            </DropdownMenuRadioItem>
+            {([1, 2, 3] as const).map((level) => (
+              <DropdownMenuRadioItem
+                key={level}
+                value={String(level)}
+                onSelect={() => chain().toggleHeading({ level }).run()}
+              >
+                {n.heading(level)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <span className="tb-sep" aria-hidden="true" />
+      <Separator orientation="vertical" className="note-toolbar__sep" />
 
-      <Tb label={n.bold} keys="⌘B" active={s.bold} onClick={() => chain().toggleBold().run()}>
-        <b className="tb-glyph">B</b>
-      </Tb>
-      <Tb label={n.italic} keys="⌘I" active={s.italic} onClick={() => chain().toggleItalic().run()}>
-        <i className="tb-glyph tb-glyph--serif">I</i>
-      </Tb>
-      <Tb
-        label={n.underline}
-        keys="⌘U"
-        active={s.underline}
-        onClick={() => chain().toggleUnderline().run()}
-      >
-        <u className="tb-glyph">U</u>
-      </Tb>
-      <Tb label={n.strike} keys="⌘⇧S" active={s.strike} onClick={() => chain().toggleStrike().run()}>
-        <s className="tb-glyph">S</s>
-      </Tb>
-      <Tb label={n.code} keys="⌘E" active={s.code} onClick={() => chain().toggleCode().run()}>
+      <Mark label={n.bold} keys="⌘B" on={s.bold} toggle={() => chain().toggleBold().run()}>
+        <b>B</b>
+      </Mark>
+      <Mark label={n.italic} keys="⌘I" on={s.italic} toggle={() => chain().toggleItalic().run()}>
+        <i>I</i>
+      </Mark>
+      <Mark label={n.underline} keys="⌘U" on={s.underline} toggle={() => chain().toggleUnderline().run()}>
+        <u>U</u>
+      </Mark>
+      <Mark label={n.strike} keys="⌘⇧S" on={s.strike} toggle={() => chain().toggleStrike().run()}>
+        <s>S</s>
+      </Mark>
+      <Mark label={n.code} keys="⌘E" on={s.code} toggle={() => chain().toggleCode().run()}>
         <CodeIcon width={16} height={16} />
-      </Tb>
+      </Mark>
 
       <ColorPicker
         label={n.textColor}
         icon={<TextColorIcon width={16} height={16} style={{ color: s.color ?? undefined }} />}
         palette={TEXT_COLORS}
         current={s.color}
-        swatch="text"
+        kind="text"
         onPick={(color) => chain().setColor(color).run()}
         onClear={() => chain().unsetColor().run()}
       />
       <ColorPicker
         label={n.highlight}
-        icon={<HighlighterIcon width={16} height={16} />}
-        indicator={s.highlight}
+        icon={
+          <HighlighterIcon
+            width={16}
+            height={16}
+            style={{ background: s.highlight ?? undefined, borderRadius: 3 }}
+          />
+        }
         palette={HIGHLIGHT_COLORS}
         current={s.highlight}
-        swatch="fill"
+        kind="fill"
         onPick={(color) => chain().setHighlight({ color }).run()}
         onClear={() => chain().unsetHighlight().run()}
       />
 
-      <span className="tb-sep" aria-hidden="true" />
+      <Separator orientation="vertical" className="note-toolbar__sep" />
 
-      <Tb label={n.bulletList} active={s.bullet} onClick={() => chain().toggleBulletList().run()}>
+      <Mark label={n.bulletList} on={s.bullet} toggle={() => chain().toggleBulletList().run()}>
         <BulletListIcon width={16} height={16} />
-      </Tb>
-      <Tb label={n.orderedList} active={s.ordered} onClick={() => chain().toggleOrderedList().run()}>
+      </Mark>
+      <Mark label={n.orderedList} on={s.ordered} toggle={() => chain().toggleOrderedList().run()}>
         <OrderedListIcon width={16} height={16} />
-      </Tb>
-      <Tb label={n.taskList} active={s.tasks} onClick={() => chain().toggleTaskList().run()}>
+      </Mark>
+      <Mark label={n.taskList} on={s.tasks} toggle={() => chain().toggleTaskList().run()}>
         <ChecklistIcon width={16} height={16} />
-      </Tb>
-      <Tb label={n.quote} active={s.quote} onClick={() => chain().toggleBlockquote().run()}>
+      </Mark>
+      <Mark label={n.quote} on={s.quote} toggle={() => chain().toggleBlockquote().run()}>
         <QuoteIcon width={16} height={16} />
-      </Tb>
-      <Tb label={n.codeBlock} active={s.codeBlock} onClick={() => chain().toggleCodeBlock().run()}>
+      </Mark>
+      <Mark label={n.codeBlock} on={s.codeBlock} toggle={() => chain().toggleCodeBlock().run()}>
         <CodeBlockIcon width={16} height={16} />
-      </Tb>
-      <Tb label={n.rule} onClick={() => chain().setHorizontalRule().run()}>
+      </Mark>
+      <Action label={n.rule} onClick={() => chain().setHorizontalRule().run()}>
         <RuleIcon width={16} height={16} />
-      </Tb>
+      </Action>
 
-      <span className="tb-sep" aria-hidden="true" />
+      <Separator orientation="vertical" className="note-toolbar__sep" />
 
       <LinkPicker editor={editor} active={s.link} />
-      <Tb label={n.image} onClick={() => fileInput.current?.click()}>
+      <Action label={n.image} onClick={() => fileInput.current?.click()}>
         <ImageIcon width={16} height={16} />
-      </Tb>
+      </Action>
       <input
         ref={fileInput}
         type="file"
@@ -274,30 +286,74 @@ function Toolbar({
         }}
       />
 
-      <span className="tb-spacer" />
+      <span className="note-toolbar__spacer" />
 
-      <Tb label={n.undo} keys="⌘Z" disabled={!s.canUndo} onClick={() => chain().undo().run()}>
+      <Action label={n.undo} keys="⌘Z" disabled={!s.canUndo} onClick={() => chain().undo().run()}>
         <UndoIcon width={16} height={16} />
-      </Tb>
-      <Tb label={n.redo} keys="⌘⇧Z" disabled={!s.canRedo} onClick={() => chain().redo().run()}>
+      </Action>
+      <Action label={n.redo} keys="⌘⇧Z" disabled={!s.canRedo} onClick={() => chain().redo().run()}>
         <RedoIcon width={16} height={16} />
-      </Tb>
+      </Action>
     </div>
   )
 }
 
-/** One toolbar button. Mouse-down is swallowed so the text keeps its selection. */
-function Tb({
+function Hint({ label, keys }: { label: string; keys?: string }): React.JSX.Element {
+  return (
+    <TooltipContent>
+      {label}
+      {keys && (
+        <>
+          {' '}
+          <Kbd>{keys}</Kbd>
+        </>
+      )}
+    </TooltipContent>
+  )
+}
+
+/** A formatting that is either on or off where the cursor stands. */
+function Mark({
   label,
   keys,
-  active,
+  on,
+  toggle,
+  children
+}: {
+  label: string
+  keys?: string
+  on: boolean
+  toggle: () => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Toggle
+          size="xs"
+          aria-label={label}
+          pressed={on}
+          onPressedChange={toggle}
+          onMouseDown={keepSelection}
+        >
+          {children}
+        </Toggle>
+      </TooltipTrigger>
+      <Hint label={label} keys={keys} />
+    </Tooltip>
+  )
+}
+
+/** A one-off command: insert, undo. */
+function Action({
+  label,
+  keys,
   disabled,
   onClick,
   children
 }: {
   label: string
   keys?: string
-  active?: boolean
   disabled?: boolean
   onClick: () => void
   children: React.ReactNode
@@ -305,22 +361,18 @@ function Tb({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button
-          type="button"
-          className="tb-btn"
+        <Button
+          variant="ghost"
+          size="icon-xs"
           aria-label={label}
-          aria-pressed={active === undefined ? undefined : active}
           disabled={disabled}
-          onMouseDown={(e) => e.preventDefault()}
+          onMouseDown={keepSelection}
           onClick={onClick}
         >
           {children}
-        </button>
+        </Button>
       </TooltipTrigger>
-      <TooltipContent>
-        {label}
-        {keys && <span className="tb-keys"> · {keys}</span>}
-      </TooltipContent>
+      <Hint label={label} keys={keys} />
     </Tooltip>
   )
 }
@@ -328,78 +380,79 @@ function Tb({
 function ColorPicker({
   label,
   icon,
-  indicator,
   palette,
   current,
-  swatch,
+  kind,
   onPick,
   onClear
 }: {
   label: string
   icon: React.ReactNode
-  /** A colour bar under the icon, for the highlight that has no coloured glyph. */
-  indicator?: string | null
   palette: Record<NoteColor, string>
   current: string | null
-  swatch: 'text' | 'fill'
+  kind: 'text' | 'fill'
   onPick: (color: string) => void
   onClear: () => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  const pick = (action: () => void): void => {
-    action()
-    setOpen(false)
-  }
+  const names = Object.keys(palette) as NoteColor[]
+  const value = names.find((name) => sameColor(current, palette[name])) ?? ''
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="tb-btn tb-btn--color"
-              aria-label={label}
-              aria-pressed={current !== null}
-              onMouseDown={(e) => e.preventDefault()}
-            >
+            <Toggle size="xs" aria-label={label} pressed={current !== null} onMouseDown={keepSelection}>
               {icon}
-              {indicator !== undefined && (
-                <i className="tb-btn__bar" style={{ background: indicator ?? 'transparent' }} />
-              )}
-            </button>
+            </Toggle>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
+        <Hint label={label} />
       </Tooltip>
       <PopoverContent
-        className="color-pop"
         align="start"
+        className="color-pop"
         onOpenAutoFocus={(e) => e.preventDefault()}
         onCloseAutoFocus={(e) => e.preventDefault()}
       >
-        <div className="color-pop__grid" role="group" aria-label={label}>
-          {(Object.keys(palette) as NoteColor[]).map((name) => (
-            <button
+        <ToggleGroup
+          type="single"
+          size="xs"
+          appearance="spaced"
+          aria-label={label}
+          value={value}
+          onValueChange={(name) => {
+            if (name) onPick(palette[name as NoteColor])
+            else onClear()
+            setOpen(false)
+          }}
+        >
+          {names.map((name) => (
+            <ToggleGroupItem
               key={name}
-              type="button"
-              className={`color-swatch color-swatch--${swatch}`}
-              style={{ ['--swatch' as string]: palette[name] }}
+              value={name}
               aria-label={t().notes.colors[name]}
               title={t().notes.colors[name]}
-              aria-pressed={sameColor(current, palette[name])}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => pick(() => onPick(palette[name]))}
+              onMouseDown={keepSelection}
             >
-              {swatch === 'text' ? 'A' : ''}
-            </button>
+              <span
+                className="color-pop__chip"
+                style={kind === 'text' ? { color: palette[name] } : { background: palette[name] }}
+              >
+                A
+              </span>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
         <Button
           variant="ghost"
           size="xs"
-          className="color-pop__clear"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => pick(onClear)}
+          onMouseDown={keepSelection}
+          onClick={() => {
+            onClear()
+            setOpen(false)
+          }}
         >
           {t().notes.noColor}
         </Button>
@@ -442,20 +495,14 @@ function LinkPicker({ editor, active }: { editor: Editor; active: boolean }): Re
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="tb-btn"
-              aria-label={n.link}
-              aria-pressed={active}
-              onMouseDown={(e) => e.preventDefault()}
-            >
+            <Toggle size="xs" aria-label={n.link} pressed={active} onMouseDown={keepSelection}>
               <LinkIcon width={16} height={16} />
-            </button>
+            </Toggle>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>{n.link}</TooltipContent>
+        <Hint label={n.link} />
       </Tooltip>
-      <PopoverContent className="link-pop" align="start">
+      <PopoverContent align="start" className="link-pop">
         <form onSubmit={apply} className="link-pop__form">
           <Input
             inputSize="sm"

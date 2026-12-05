@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Badge,
   Button,
   MorzeThemeProvider,
   Sheet,
@@ -10,6 +11,8 @@ import {
   SidebarInset,
   SidebarProvider,
   Spinner,
+  ToggleGroup,
+  ToggleGroupItem,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -35,7 +38,6 @@ import {
   TimerIcon
 } from '@/components/icons'
 import { NotesView } from '@/components/notes/NotesView'
-import { tone } from '@/lib/accents'
 import { t } from '@/lib/i18n'
 import { NotesProvider, useNotes, type AppView } from '@/lib/notes'
 import { elapsedOf, StoreProvider, useStore } from '@/lib/store'
@@ -75,33 +77,38 @@ function ThemeToggle(): React.JSX.Element {
  *  spans the window, so it is always on screen and never has to be duplicated
  *  elsewhere for a layout that hides the statistics column. */
 function ControlCluster({
+  showStats,
   statsExpanded,
   statsLabel,
   onToggleStats,
   onOpenSettings
 }: {
+  /** The statistics belong to the tracker; the notes section has no column for them. */
+  showStats: boolean
   statsExpanded: boolean
   statsLabel: string
   onToggleStats: () => void
   onOpenSettings: () => void
 }): React.JSX.Element {
   return (
-    <>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t().stats}
-            aria-expanded={statsExpanded}
-            aria-controls="stats-column"
-            onClick={onToggleStats}
-          >
-            <ChartIcon />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>{statsLabel} · ⇧⌘B</TooltipContent>
-      </Tooltip>
+    <div className="appbar__cluster">
+      {showStats && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t().stats}
+              aria-expanded={statsExpanded}
+              aria-controls="stats-column"
+              onClick={onToggleStats}
+            >
+              <ChartIcon />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{statsLabel} · ⇧⌘B</TooltipContent>
+        </Tooltip>
+      )}
       <ThemeToggle />
       <Tooltip>
         <TooltipTrigger asChild>
@@ -111,7 +118,7 @@ function ControlCluster({
         </TooltipTrigger>
         <TooltipContent>{t().settings}</TooltipContent>
       </Tooltip>
-    </>
+    </div>
   )
 }
 
@@ -119,22 +126,26 @@ function ControlCluster({
 function ViewSwitch(): React.JSX.Element {
   const { view, setView } = useNotes()
   const n = t().notes
-  const item = (value: AppView, label: string, icon: React.ReactNode): React.JSX.Element => (
-    <button
-      type="button"
-      className="view-switch__item"
-      aria-pressed={view === value}
-      onClick={() => setView(value)}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
-  )
   return (
-    <div className="view-switch" role="group" aria-label={n.viewSwitchAria}>
-      {item('tracker', n.viewTracker, <TimerIcon width={15} height={15} />)}
-      {item('notes', n.viewNotes, <NoteIcon width={15} height={15} />)}
-    </div>
+    <ToggleGroup
+      type="single"
+      size="xs"
+      appearance="segmented"
+      aria-label={n.viewSwitchAria}
+      value={view}
+      // A single group hands back '' when the pressed item is pressed again;
+      // one of the two sections is always open, so that press changes nothing.
+      onValueChange={(next) => next && setView(next as AppView)}
+    >
+      <ToggleGroupItem value="tracker">
+        <TimerIcon width={15} height={15} />
+        {n.viewTracker}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="notes">
+        <NoteIcon width={15} height={15} />
+        {n.viewNotes}
+      </ToggleGroupItem>
+    </ToggleGroup>
   )
 }
 
@@ -155,21 +166,23 @@ function RunningChip(): React.JSX.Element | null {
   const shown = left === null ? elapsed : Math.abs(left)
 
   return (
-    <div className={`run-chip${running ? ' run-chip--running' : ''}`} style={tone(active.accent)}>
-      <button
-        type="button"
-        className="run-chip__main"
-        aria-label={t().notes.backToTimer}
-        title={t().notes.backToTimer}
-        onClick={() => setView('tracker')}
-      >
-        <i className="run-chip__dot" aria-hidden="true" />
-        <span className="run-chip__title">{active.title}</span>
-        <span className={`run-chip__time num${over ? ' run-chip__time--over' : ''}`}>
-          {over && '+'}
-          {formatClock(shown)}
-        </span>
-      </button>
+    <div
+      className="run-chip"
+      style={{ ['--mz-tone' as string]: `rgb(var(--accent-${active.accent}))` }}
+    >
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="xs" onClick={() => setView('tracker')}>
+            <i className={`dot${running ? ' dot--live' : ''}`} aria-hidden="true" />
+            <span className="run-chip__title">{active.title}</span>
+            <Badge variant="soft" tone={over ? 'danger' : undefined} className="num">
+              {over && '+'}
+              {formatClock(shown)}
+            </Badge>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{t().notes.backToTimer}</TooltipContent>
+      </Tooltip>
       <Button
         variant="ghost"
         size="icon-xs"
@@ -212,19 +225,24 @@ function AppBar({
 }): React.JSX.Element {
   const [fullScreen, setFullScreen] = useState(false)
   useEffect(() => window.tracker.onFullScreenChange(setFullScreen), [])
+  const { view } = useNotes()
   const inset = window.tracker.overlayControls && !fullScreen
   return (
-    <header className="appbar" data-inset={inset ? 'lights' : 'none'}>
+    <header
+      className="appbar"
+      data-inset={inset ? 'lights' : 'none'}
+      data-inset-end={window.tracker.overlayControlsEnd ? 'controls' : 'none'}
+    >
+      <ViewSwitch />
+      <span className="appbar__spacer" />
+      <RunningChip />
       <ControlCluster
+        showStats={view === 'tracker'}
         statsExpanded={statsExpanded}
         statsLabel={statsLabel}
         onToggleStats={onToggleStats}
         onOpenSettings={onOpenSettings}
       />
-      <span className="appbar__divider" aria-hidden="true" />
-      <ViewSwitch />
-      <span className="appbar__spacer" />
-      <RunningChip />
     </header>
   )
 }
@@ -336,6 +354,8 @@ function Workspace(): React.JSX.Element {
       <SidebarProvider
         defaultOpen
         storageKey="tracker.rail"
+        // ⌘B is bold in the notes editor; the rail is hidden there anyway.
+        shortcut={view === 'notes' ? null : 'b'}
         style={{
           ['--mz-sidebar-w' as string]: '272px',
           ...(view === 'notes' && { display: 'none' })

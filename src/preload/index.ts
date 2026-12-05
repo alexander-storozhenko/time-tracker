@@ -95,6 +95,8 @@ const api = {
    * macOS, where `hiddenInset` leaves the real traffic lights in place.
    */
   overlayControls: process.platform === 'darwin',
+  /** The same on the right: Windows' overlay keeps minimise/maximise/close there. */
+  overlayControlsEnd: process.platform === 'win32',
   /** Fires when the window enters or leaves full screen; returns an unsubscribe. */
   onFullScreenChange: (listener: (full: boolean) => void): (() => void) => {
     const handler = (_e: unknown, full: boolean): void => listener(full)

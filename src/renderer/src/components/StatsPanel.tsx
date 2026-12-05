@@ -1,5 +1,19 @@
-import { Button, Separator, Tooltip, TooltipContent, TooltipTrigger } from '@morze/ui'
-import { tone } from '@/lib/accents'
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  EmptyDescription,
+  Meter,
+  SectionHeader,
+  Separator,
+  Stat,
+  StatGroup,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger
+} from '@morze/ui'
+import { accentTone } from '@/lib/accents'
 import { t } from '@/lib/i18n'
 import type { DayStats, TaskTotal } from '@shared/types'
 import { useStats } from '@/lib/useStats'
@@ -7,16 +21,13 @@ import { formatCompact, formatDuration } from '@/lib/time'
 import { ChartIcon, ClockIcon, DownloadIcon, FlameIcon } from './icons'
 
 function TaskRow({ task, max }: { task: TaskTotal; max: number }): React.JSX.Element {
-  const ratio = max > 0 ? Math.max(0.04, task.seconds / max) : 0
   return (
-    <div className="stat-row" style={tone(task.accent)}>
+    <div className="stat-row" style={accentTone(task.accent)}>
       <span className="stat-row__title" title={task.title}>
         {task.title}
       </span>
       <span className="stat-row__value num">{formatCompact(task.seconds)}</span>
-      <span className="stat-row__bar">
-        <i style={{ width: `${ratio * 100}%` }} />
-      </span>
+      <Meter className="stat-row__bar" size="sm" value={task.seconds} max={max || 1} />
     </div>
   )
 }
@@ -30,7 +41,7 @@ function Sparkline({ stats }: { stats: DayStats }): React.JSX.Element {
     .join(', ')
 
   return (
-    <div style={tone('amber')}>
+    <div style={{ ['--tone' as string]: 'var(--mz-primary-rgb)' }}>
       <div className="spark" role="img" aria-label={t().hoursAria(spoken || t().hoursEmpty)}>
         {stats.bands.map((seconds, index) => (
           <Tooltip key={index}>
@@ -72,23 +83,24 @@ function DayBlock({
   const restSec = stats.tasks.slice(limit).reduce((sum, t) => sum + t.seconds, 0)
 
   return (
-    <section>
-      <div className="stat-block__head">
-        <h3 className="label" style={{ margin: 0 }}>
-          {title}
-        </h3>
-        <span className="stat-block__total num">{formatDuration(stats.totalSec)}</span>
-      </div>
+    <section className="stat-block">
+      <SectionHeader
+        as="h3"
+        title={title}
+        actions={<span className="num">{formatDuration(stats.totalSec)}</span>}
+      />
 
       {stats.tasks.length === 0 ? (
-        <p className="empty">{emptyText}</p>
+        <Empty className="stat-block__empty">
+          <EmptyDescription>{emptyText}</EmptyDescription>
+        </Empty>
       ) : (
         <>
           {shown.map((task) => (
             <TaskRow key={task.key} task={task} max={max} />
           ))}
           {restSec > 0 && (
-            <div className="stat-row" style={tone('slate')}>
+            <div className="stat-row" style={accentTone('slate')}>
               <span className="stat-row__title">{t().restRow(stats.tasks.length - limit)}</span>
               <span className="stat-row__value num">{formatCompact(restSec)}</span>
             </div>
@@ -111,68 +123,77 @@ export function StatsPanel({
   const delta = todayStats.totalSec - yesterdayStats.totalSec
   const hasComparison = yesterdayStats.totalSec > 0
 
-  return (
-    <aside
-      className={inDrawer ? 'stats-drawer scroll-y' : 'stats-col column scroll-y'}
-      aria-label={inDrawer ? undefined : t().stats}
-    >
-      {/* `.stats` must sit on the direct parent of the sections — that is what
-          carries the gap between them. */}
-      <div className={inDrawer ? 'stats stats--flush' : 'stats'}>
-        {onExport && (
-          <div className="stats__head">
-            {/* The drawer's Sheet header already says «Статистика». */}
-            {!inDrawer && <h2 className="stats__title">{t().stats}</h2>}
-            <Button variant="ghost" size="xs" onClick={onExport}>
-              <DownloadIcon width={14} height={14} /> {t().exportWord}
-            </Button>
-          </div>
-        )}
+  const body = (
+    <div className="stats">
+      {onExport &&
+        (inDrawer ? (
+          // The drawer's Sheet header already says «Статистика».
+          <Button variant="ghost" size="xs" className="stats__export" onClick={onExport}>
+            <DownloadIcon width={14} height={14} /> {t().exportWord}
+          </Button>
+        ) : (
+          <SectionHeader
+            title={t().stats}
+            actions={
+              <Button variant="ghost" size="xs" onClick={onExport}>
+                <DownloadIcon width={14} height={14} /> {t().exportWord}
+              </Button>
+            }
+          />
+        ))}
 
-        <DayBlock title={t().today} stats={todayStats} limit={5} emptyText={t().todayEmptyText} />
+      <DayBlock title={t().today} stats={todayStats} limit={5} emptyText={t().todayEmptyText} />
 
-        {todayStats.totalSec > 0 && <Sparkline stats={todayStats} />}
+      {todayStats.totalSec > 0 && <Sparkline stats={todayStats} />}
 
-        {hasComparison && (
-          <p className={`delta ${delta >= 0 ? 'delta--up' : 'delta--down'}`} style={{ margin: 0 }}>
-            <ChartIcon width={14} height={14} />
-            {delta >= 0 ? '+' : '−'}
-            {formatDuration(Math.abs(delta))} {t().vsYesterday}
-          </p>
-        )}
+      {hasComparison && (
+        <Badge variant="soft" tone={delta >= 0 ? 'success' : undefined} className="stats__delta">
+          <ChartIcon width={14} height={14} />
+          {delta >= 0 ? '+' : '−'}
+          {formatDuration(Math.abs(delta))} {t().vsYesterday}
+        </Badge>
+      )}
 
-        <div className="kpis">
-          <div className="kpi">
-            <div className="kpi__value num">{todayStats.completed}</div>
-            <div className="kpi__label">
-              <ClockIcon width={12} height={12} style={{ verticalAlign: '-2px' }} /> {t().byLimitKpi}
-            </div>
-          </div>
-          <div className="kpi">
-            <div className="kpi__value num">{streak}</div>
-            <div className="kpi__label">
-              <FlameIcon width={12} height={12} style={{ verticalAlign: '-2px' }} /> {t().streakDays}
-            </div>
-          </div>
-          <div className="kpi">
-            <div className="kpi__value num">{formatCompact(todayStats.longestSec)}</div>
-            <div className="kpi__label">{t().longestKpi}</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi__value num">{todayStats.runs}</div>
-            <div className="kpi__label">{t().runsKpi}</div>
-          </div>
-        </div>
-
-        <Separator />
-
-        <DayBlock
-          title={t().yesterday}
-          stats={yesterdayStats}
-          limit={4}
-          emptyText={t().yesterdayEmptyText}
+      <StatGroup minItemWidth={110}>
+        <Stat
+          label={
+            <>
+              <ClockIcon width={12} height={12} /> {t().byLimitKpi}
+            </>
+          }
+          value={<span className="num">{todayStats.completed}</span>}
         />
-      </div>
-    </aside>
+        <Stat
+          label={
+            <>
+              <FlameIcon width={12} height={12} /> {t().streakDays}
+            </>
+          }
+          value={<span className="num">{streak}</span>}
+        />
+        <Stat
+          label={t().longestKpi}
+          value={<span className="num">{formatCompact(todayStats.longestSec)}</span>}
+        />
+        <Stat label={t().runsKpi} value={<span className="num">{todayStats.runs}</span>} />
+      </StatGroup>
+
+      <Separator />
+
+      <DayBlock
+        title={t().yesterday}
+        stats={yesterdayStats}
+        limit={4}
+        emptyText={t().yesterdayEmptyText}
+      />
+    </div>
+  )
+
+  if (inDrawer) return <div className="stats-drawer scroll-y">{body}</div>
+
+  return (
+    <Card className="stats-col scroll-y" aria-label={t().stats}>
+      {body}
+    </Card>
   )
 }

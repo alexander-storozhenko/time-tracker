@@ -1,22 +1,46 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/react'
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
   Button,
+  Card,
+  CardDescription,
+  CardTitle,
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  Empty,
+  EmptyActions,
+  EmptyDescription,
+  EmptyMedia,
+  EmptyTitle,
+  FilterChip,
   Input,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  ScrollArea,
+  Separator,
   Tooltip,
   TooltipContent,
   TooltipTrigger
 } from '@morze/ui'
 import type { Accent, Note } from '@shared/types'
-import { tone } from '@/lib/accents'
 import { currentLang, t } from '@/lib/i18n'
 import { noteLabel, plainText, useNotes } from '@/lib/notes'
 import { useStore } from '@/lib/store'
 import { EmojiIcon } from '../EmojiIcon'
-import { CloseIcon, LinkIcon, NoteIcon, PlusIcon, SearchIcon, TrashIcon } from '../icons'
+import { LinkIcon, NoteIcon, PlusIcon, SearchIcon, TrashIcon } from '../icons'
 import { NoteEditor } from './NoteEditor'
 
 /** Today: the time. This year: day and month. Older: the full date. */
@@ -33,6 +57,11 @@ function formatWhen(at: number): string {
     ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' })
   })
 }
+
+/** A task's accent as the kit's tone, so its own components draw in it. */
+const accentTone = (accent: Accent): React.CSSProperties => ({
+  ['--mz-tone' as string]: `rgb(var(--accent-${accent}))`
+})
 
 /** A task a note can hang on: a template, or a queued item with no template behind it. */
 interface TaskRef {
@@ -104,18 +133,16 @@ export function NotesView(): React.JSX.Element {
 
   return (
     <div className="notes" aria-label={n.sectionAria}>
-      <aside className="notes__side">
+      <Card className="notes__side">
         <div className="notes__side-head">
-          <div className="search-field">
-            <SearchIcon width={14} height={14} />
-            <Input
-              inputSize="sm"
-              value={query}
-              placeholder={n.search}
-              aria-label={n.search}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
+          <Input
+            inputSize="sm"
+            start={<SearchIcon width={14} height={14} />}
+            value={query}
+            placeholder={n.search}
+            aria-label={n.search}
+            onChange={(e) => setQuery(e.target.value)}
+          />
           <Tooltip>
             <TooltipTrigger asChild>
               <Button size="icon-sm" aria-label={n.newNote} onClick={create}>
@@ -126,39 +153,51 @@ export function NotesView(): React.JSX.Element {
           </Tooltip>
         </div>
 
-        <ul className="notes__list scroll-y" aria-label={n.listAria}>
-          {ready && notes.length === 0 && (
-            <li className="notes__empty">
-              <b>{n.empty}</b>
-              <span>{n.emptyHint}</span>
-            </li>
+        <ScrollArea className="notes__scroll">
+          {ready && notes.length === 0 ? (
+            <Empty>
+              <EmptyTitle>{n.empty}</EmptyTitle>
+              <EmptyDescription>{n.emptyHint}</EmptyDescription>
+            </Empty>
+          ) : notes.length > 0 && filtered.length === 0 ? (
+            <Empty>
+              <EmptyDescription>{n.noMatch}</EmptyDescription>
+            </Empty>
+          ) : (
+            <ul className="notes__list" aria-label={n.listAria}>
+              {filtered.map((note) => (
+                <NoteRow
+                  key={note.id}
+                  note={note}
+                  selected={note.id === selectedId}
+                  onSelect={() => select(note.id)}
+                />
+              ))}
+            </ul>
           )}
-          {notes.length > 0 && filtered.length === 0 && <li className="notes__empty">{n.noMatch}</li>}
-          {filtered.map((note) => (
-            <NoteRow
-              key={note.id}
-              note={note}
-              selected={note.id === selectedId}
-              onSelect={() => select(note.id)}
-            />
-          ))}
-        </ul>
-      </aside>
+        </ScrollArea>
+      </Card>
 
-      <main className="notes__main">
+      <Card className="notes__main">
         {selected ? (
           <NotePane key={selected.id} note={selected} />
         ) : (
-          <div className="notes__placeholder">
-            <NoteIcon width={28} height={28} />
-            <p>{ready && notes.length === 0 ? n.emptyHint : n.noneSelected}</p>
-            <Button onClick={create}>
-              <PlusIcon width={16} height={16} />
-              {n.newNote}
-            </Button>
-          </div>
+          <Empty className="notes__fill">
+            <EmptyMedia>
+              <NoteIcon width={28} height={28} />
+            </EmptyMedia>
+            <EmptyDescription>
+              {ready && notes.length === 0 ? n.emptyHint : n.noneSelected}
+            </EmptyDescription>
+            <EmptyActions>
+              <Button onClick={create}>
+                <PlusIcon width={16} height={16} />
+                {n.newNote}
+              </Button>
+            </EmptyActions>
+          </Empty>
         )}
-      </main>
+      </Card>
     </div>
   )
 }
@@ -179,33 +218,31 @@ function NoteRow({
   const snippet = note.title.trim() ? preview : preview.slice(label.length).trim()
   // Accent dots of the tasks this note hangs on, so the list shows what it is for.
   const accents = useMemo(() => {
-    const seen = new Set<string>()
+    const seen = new Set<Accent>()
     for (const tpl of state.templates) if (tpl.noteIds.includes(note.id)) seen.add(tpl.accent)
     for (const item of state.queue) if (item.noteIds.includes(note.id)) seen.add(item.accent)
-    return [...seen].slice(0, 4) as Accent[]
+    return [...seen].slice(0, 4)
   }, [state.templates, state.queue, note.id])
 
   return (
     <li>
-      <button
-        type="button"
+      <Card
+        interactive
+        pressed={selected}
+        elevation="flat"
         className="note-row"
         aria-current={selected ? 'true' : undefined}
         onClick={onSelect}
       >
-        <span className="note-row__title">{label}</span>
-        {snippet && <span className="note-row__snippet">{snippet}</span>}
-        <span className="note-row__meta">
+        <CardTitle className="note-row__title">{label}</CardTitle>
+        {snippet && <CardDescription className="note-row__snippet">{snippet}</CardDescription>}
+        <CardDescription className="note-row__meta">
           <span className="num">{formatWhen(note.updatedAt)}</span>
-          {accents.length > 0 && (
-            <span className="note-row__dots" aria-hidden="true">
-              {accents.map((accent) => (
-                <i key={accent} style={tone(accent)} />
-              ))}
-            </span>
-          )}
-        </span>
-      </button>
+          {accents.map((accent) => (
+            <i key={accent} className="dot" style={accentTone(accent)} aria-hidden="true" />
+          ))}
+        </CardDescription>
+      </Card>
     </li>
   )
 }
@@ -213,15 +250,8 @@ function NoteRow({
 function NotePane({ note }: { note: Note }): React.JSX.Element {
   const { updateNote, deleteNote } = useNotes()
   const editorRef = useRef<Editor | null>(null)
-  const [confirming, setConfirming] = useState(false)
   const n = t().notes
-
-  // The confirmation stands for a few seconds, then quietly withdraws.
-  useEffect(() => {
-    if (!confirming) return
-    const id = window.setTimeout(() => setConfirming(false), 3_000)
-    return () => window.clearTimeout(id)
-  }, [confirming])
+  const label = noteLabel(note, n.untitled)
 
   // A note born empty starts with the cursor in its title.
   const titleRef = useRef<HTMLInputElement | null>(null)
@@ -249,19 +279,33 @@ function NotePane({ note }: { note: Note }): React.JSX.Element {
           }}
         />
         <div className="note-pane__meta">
-          <span className="num">{n.edited(formatWhen(note.updatedAt))}</span>
+          <CardDescription className="num">{n.edited(formatWhen(note.updatedAt))}</CardDescription>
+          <Separator orientation="vertical" className="note-pane__sep" />
           <LinkedTasks noteId={note.id} />
-          <span className="tb-spacer" />
-          <Button
-            variant={confirming ? 'destructive' : 'ghost'}
-            size={confirming ? 'xs' : 'icon-xs'}
-            aria-label={confirming ? n.deleteConfirm : n.deleteNote}
-            title={confirming ? undefined : n.deleteNote}
-            onClick={() => (confirming ? deleteNote(note.id) : setConfirming(true))}
-          >
-            <TrashIcon width={14} height={14} />
-            {confirming && n.deleteConfirm}
-          </Button>
+          <AlertDialog>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <AlertDialogTrigger asChild>
+                  <Button variant="ghost" size="icon-xs" aria-label={n.deleteNote}>
+                    <TrashIcon width={14} height={14} />
+                  </Button>
+                </AlertDialogTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{n.deleteNote}</TooltipContent>
+            </Tooltip>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{n.deleteNote}</AlertDialogTitle>
+                <AlertDialogDescription>«{label}»</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t().cancel}</AlertDialogCancel>
+                <AlertDialogAction onClick={() => deleteNote(note.id)}>
+                  {n.deleteConfirm}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </header>
 
@@ -279,12 +323,10 @@ function LinkedTasks({ noteId }: { noteId: string }): React.JSX.Element {
   const { dispatch } = useStore()
   const tasks = useTaskRefs(noteId)
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const n = t().notes
 
   const linked = tasks.filter((task) => task.linked)
-  const q = query.trim().toLowerCase()
-  const candidates = tasks.filter((task) => !task.linked && task.title.toLowerCase().includes(q))
+  const candidates = tasks.filter((task) => !task.linked)
 
   const target = (task: TaskRef): { templateId: string | null; itemId: string | null } => ({
     templateId: task.templateId,
@@ -294,75 +336,56 @@ function LinkedTasks({ noteId }: { noteId: string }): React.JSX.Element {
   return (
     <div className="note-tasks" aria-label={n.tasks}>
       {linked.map((task) => (
-        <span key={task.key} className="task-chip" style={tone(task.accent)}>
-          {task.icon !== null ? (
-            <EmojiIcon icon={task.icon} size={13} />
-          ) : (
-            <i className="task-chip__dot" aria-hidden="true" />
-          )}
-          <span className="task-chip__title">{task.title}</span>
-          <button
-            type="button"
-            className="task-chip__x"
-            aria-label={n.unlinkAria(task.title)}
-            onClick={() => dispatch({ type: 'notes/unlink', noteId, ...target(task) })}
-          >
-            <CloseIcon width={11} height={11} />
-          </button>
-        </span>
+        <FilterChip
+          key={task.key}
+          label={<TaskLabel task={task} />}
+          clearLabel={n.unlinkAria(task.title)}
+          onClear={() => dispatch({ type: 'notes/unlink', noteId, ...target(task) })}
+        />
       ))}
 
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next) setQuery('')
-        }}
-      >
+      <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button variant="ghost" size="xs" className="note-tasks__add">
+          <Button variant="ghost" size="xs">
             <LinkIcon width={13} height={13} />
             {n.linkTask}
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="task-pick" align="start">
-          <div className="search-field">
-            <SearchIcon width={14} height={14} />
-            <Input
-              inputSize="sm"
-              autoFocus
-              value={query}
-              placeholder={n.taskSearch}
-              aria-label={n.taskSearch}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <ul className="task-pick__list scroll-y">
-            {candidates.length === 0 && <li className="task-notes__none">{n.noTasks}</li>}
-            {candidates.map((task) => (
-              <li key={task.key}>
-                <button
-                  type="button"
-                  className="task-pick__option"
-                  style={tone(task.accent)}
-                  onClick={() => {
+        <PopoverContent align="start" className="notes-pop">
+          <Command>
+            <CommandInput placeholder={n.taskSearch} aria-label={n.taskSearch} autoFocus />
+            <CommandList>
+              <CommandEmpty>{n.noTasks}</CommandEmpty>
+              {candidates.map((task) => (
+                <CommandItem
+                  key={task.key}
+                  value={task.key}
+                  keywords={[task.title]}
+                  onSelect={() => {
                     dispatch({ type: 'notes/link', noteId, ...target(task) })
                     setOpen(false)
-                    setQuery('')
                   }}
                 >
-                  {task.icon !== null ? (
-                    <EmojiIcon icon={task.icon} size={14} />
-                  ) : (
-                    <i className="task-chip__dot" aria-hidden="true" />
-                  )}
-                  <span>{task.title}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+                  <TaskLabel task={task} />
+                </CommandItem>
+              ))}
+            </CommandList>
+          </Command>
         </PopoverContent>
       </Popover>
     </div>
+  )
+}
+
+function TaskLabel({ task }: { task: TaskRef }): React.JSX.Element {
+  return (
+    <span className="task-label">
+      {task.icon !== null ? (
+        <EmojiIcon icon={task.icon} size={14} />
+      ) : (
+        <i className="dot" style={accentTone(task.accent)} aria-hidden="true" />
+      )}
+      <span className="task-label__text">{task.title}</span>
+    </span>
   )
 }
